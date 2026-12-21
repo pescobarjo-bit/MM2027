@@ -18,4 +18,13 @@ export const CONFIG = {
     'Cultura', 'Deporte', 'Social', 'Seguridad', 'Medio ambiente', 'Otro',
   ],
   CANALES: ['Instagram', 'Facebook', 'X', 'TikTok', 'YouTube', 'Web', 'Prensa', 'Radio'],
+
+  // Funcionarios que acompañan en terreno al Alcalde (sección Turnos).
+  // "id" se guarda en la base de datos: no lo cambies si ya hay turnos cargados.
+  // Para sumar a alguien, agrégalo aquí y también en supabase/turnos.sql.
+  TURNOS: [
+    { id: 'pablo',    nombre: 'Pablo Escobar',    corto: 'Pablo',    color: 'azul' },
+    { id: 'manuel',   nombre: 'Manuel Cerda',     corto: 'Manuel',   color: 'amarillo' },
+    { id: 'mauricio', nombre: 'Mauricio Salazar', corto: 'Mauricio', color: 'verde' },
+  ],
 };

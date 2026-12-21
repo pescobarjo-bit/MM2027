@@ -193,3 +193,7 @@ grant select, insert, update, delete on public.actividades to authenticated;
 grant select, insert, update, delete on public.efemerides  to authenticated;
 grant select, update, delete         on public.perfiles    to authenticated;
 grant execute on function public.mi_rol() to authenticated;
+
+-- ---------------------------------------------------------------------
+-- TURNOS: ver supabase/turnos.sql (ejecutarlo después de este archivo)
+-- ---------------------------------------------------------------------
