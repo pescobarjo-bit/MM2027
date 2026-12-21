@@ -53,6 +53,7 @@ Abrir `http://localhost:8000`, entrar como Administrador, Editor o Lector y prob
 1. Crear cuenta en https://supabase.com y luego **New project**. Región sugerida: *South America (São Paulo)*. Guardar la contraseña de la base de datos.
 2. Ir a **SQL Editor → New query**, pegar el contenido de `supabase/schema.sql` y presionar **Run**.
 3. Nueva consulta con `supabase/seed_efemerides.sql` y **Run**.
+   Si ejecutaste una versión anterior de `schema.sql`, ejecuta también `supabase/permisos.sql`.
 4. Ir a **Project Settings → API** (o **API Keys**) y copiar:
    - **Project URL**
    - **anon public key** (o **publishable key**)

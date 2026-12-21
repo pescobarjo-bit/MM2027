@@ -182,3 +182,14 @@ drop policy if exists efemerides_borrar on public.efemerides;
 create policy efemerides_borrar on public.efemerides
   for delete to authenticated
   using (public.mi_rol() in ('editor', 'admin'));
+
+
+-- ---------------------------------------------------------------------
+-- PERMISOS DE TABLA (proyectos sin exposición automática de tablas)
+-- ---------------------------------------------------------------------
+-- =====================================================================
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.actividades to authenticated;
+grant select, insert, update, delete on public.efemerides  to authenticated;
+grant select, update, delete         on public.perfiles    to authenticated;
+grant execute on function public.mi_rol() to authenticated;
