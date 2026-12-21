@@ -109,6 +109,32 @@ async function crearSupabase(cfg) {
       ok(await sb.from('feriados_legales').delete().eq('id', id));
     },
 
+    async listarMateriales({ actividad_id } = {}) {
+      let q = sb.from('materiales').select('*, actividad:actividades(id, titulo, fecha, tipo)');
+      if (actividad_id) q = q.eq('actividad_id', actividad_id);
+      return ok(await q.order('creado_en', { ascending: false }).limit(2000));
+    },
+    async guardarMaterial({ id, ...campos }) {
+      if (id) return ok(await sb.from('materiales').update(campos).eq('id', id).select().single());
+      return ok(await sb.from('materiales').insert(campos).select().single());
+    },
+    async eliminarMaterial(id) {
+      ok(await sb.from('materiales').delete().eq('id', id));
+    },
+    // Llama a la función "drive" de Supabase (prepara carpetas y subidas).
+    async drive(accion, datos) {
+      const { data, error } = await sb.functions.invoke('drive', { body: { accion, ...datos } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+        if (/Failed to send|NetworkError|Load failed/i.test(msg)) {
+          msg = 'No se pudo conectar con el repositorio. Revisa que la función "drive" esté publicada en Supabase.';
+        }
+        throw new Error(msg);
+      }
+      return data;
+    },
+
     async listarPerfiles() {
       return ok(await sb.from('perfiles').select('*').order('creado_en', { ascending: false }));
     },
@@ -158,6 +184,7 @@ function crearDemo() {
     guardar();
   }
   if (!datos.turnos) { datos.turnos = turnosEjemplo(); guardar(); }
+  if (!datos.materiales) { datos.materiales = []; guardar(); }
   if (!datos.feriadosLegales) {
     datos.feriadosLegales = [{ id: uid(), funcionario: 'pablo', desde: '2027-01-18', hasta: '2027-02-05', nota: null }];
     guardar();
@@ -248,6 +275,41 @@ function crearDemo() {
     },
     async eliminarFeriadoLegal(id) {
       datos.feriadosLegales = datos.feriadosLegales.filter((p) => p.id !== id); guardar();
+    },
+
+    async listarMateriales({ actividad_id } = {}) {
+      return datos.materiales
+        .filter((m) => !actividad_id || m.actividad_id === actividad_id)
+        .map((m) => {
+          const a = datos.actividades.find((x) => x.id === m.actividad_id);
+          return { ...m, actividad: a ? { id: a.id, titulo: a.titulo, fecha: a.fecha, tipo: a.tipo } : null };
+        })
+        .sort((a, b) => b.creado_en.localeCompare(a.creado_en));
+    },
+    async guardarMaterial(m) {
+      if (m.id) {
+        const i = datos.materiales.findIndex((x) => x.id === m.id);
+        datos.materiales[i] = { ...datos.materiales[i], ...m };
+      } else {
+        m = { ...m, id: uid(), creado_en: new Date().toISOString() };
+        datos.materiales.push(m);
+      }
+      guardar(); return m;
+    },
+    async eliminarMaterial(id) {
+      datos.materiales = datos.materiales.filter((m) => m.id !== id); guardar();
+    },
+    // En modo demo no se sube nada: se simulan las carpetas y los archivos.
+    async drive(accion, d) {
+      const id = uid().slice(0, 12);
+      if (accion === 'preparar') {
+        return {
+          carpeta: { id, url: `https://drive.google.com/drive/folders/demo-${id}` },
+          subcarpetas: d.destino === 'prensa' ? { video: 'v' + id, audio: 'a' + id, fotos: 'f' + id } : {},
+        };
+      }
+      if (accion === 'iniciar_subida') return { upload_url: null, demo: true };
+      return { id };
     },
 
     async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },

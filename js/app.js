@@ -22,6 +22,7 @@ const enlacesDe = (a) => [
 ];
 const TIPOS = { actividad: 'Actividad', contenido: 'Contenido' };
 const TURNOS = Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, t]));
+const DESTINOS = { redes: 'Redes Mario Meza', prensa: 'Prensa', municipalidad: 'Municipalidad de Linares' };
 const AMBITOS = { local: 'Local', regional: 'Regional', nacional: 'Nacional', internacional: 'Internacional' };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -55,6 +56,7 @@ const state = {
   mes: null,
   diaSel: null,
   filtroTipo: '',
+  repo: { destino: 'redes', q: '' },
   hist: { q: '', tipo: '', categoria: '', estado: '', desde: '', hasta: '' },
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
@@ -228,6 +230,7 @@ function renderShell() {
     ['turnos', 'Turnos'],
     ['historico', 'Actividades anteriores'],
     ['efemerides', 'Efemérides'],
+    ['repositorio', 'Repositorio'],
     ['redes', 'Redes'],
   ];
   if (esAdmin()) links.push(['usuarios', 'Usuarios y permisos']);
@@ -287,7 +290,7 @@ async function router() {
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   const vistas = {
     inicio: vistaInicio, calendario: vistaCalendario, historico: vistaHistorico,
-    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, repositorio: vistaRepositorio,
   };
   const fn = vistas[ruta] || vistaInicio;
   $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta));
@@ -978,7 +981,13 @@ function abrirActividad(a, fechaInicial) {
           <label>Enlace ${esc(e.red)}<input type="url" name="${e.campo}" value="${esc(a[e.campo])}" placeholder="https://"></label>
           ${lectura && a[e.campo] ? `<a class="enlace-abrir" href="${esc(a[e.campo])}" target="_blank" rel="noopener">Abrir en ${esc(e.red)}</a>` : ''}`).join('')}
         ${a.enlace ? `<p class="item-sub">Enlace anterior: <a href="${esc(a.enlace)}" target="_blank" rel="noopener">${esc(a.enlace)}</a></p>` : ''}
-      </fieldset>`,
+      </fieldset>
+      ${nuevo ? '' : `
+      <section class="materiales-ficha">
+        <div class="materiales-cab"><b>Material en el repositorio</b>
+          ${puedeEditar() ? '<button type="button" class="btn btn-sec btn-mini-texto" data-subir>⬆ Subir material</button>' : ''}</div>
+        <div id="act-materiales"><div class="item-sub">Cargando…</div></div>
+      </section>`}`,
     onGuardar: (datos) => {
       const d = limpiar(datos);
       if (d.tipo === 'contenido') {
@@ -1006,6 +1015,205 @@ function abrirActividad(a, fechaInicial) {
   };
   ajustarTipo(false);
   form.tipo.addEventListener('change', () => ajustarTipo(true));
+
+  if (!nuevo) {
+    form.querySelector('[data-subir]')?.addEventListener('click', () => abrirSubida(a));
+    state.db.listarMateriales({ actividad_id: a.id }).then((lista) => {
+      const cont = $('#act-materiales');
+      if (!cont) return;
+      cont.innerHTML = lista.length ? lista.map(materialHTML).join('') : '<div class="item-sub">Aún no hay material subido.</div>';
+      enlazarMateriales(cont, lista);
+    }).catch(() => { const c = $('#act-materiales'); if (c) c.innerHTML = '<div class="item-sub">El repositorio aún no está activado.</div>'; });
+  }
+}
+
+// ---------------------------------------------------------------------
+// REPOSITORIO: subida a Google Drive, copy y envío por WhatsApp
+// ---------------------------------------------------------------------
+const tamanoTxt = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+
+// Sube un archivo directo a Google con la sesión reanudable que abrió la función "drive".
+function subirArchivo(url, archivo, alAvanzar) {
+  if (!url) { // modo demo
+    return new Promise((ok) => { let p = 0; const t = setInterval(() => { p += 25; alAvanzar(Math.min(p, 100)); if (p >= 100) { clearInterval(t); ok({ id: 'demo-' + Date.now() + Math.random().toString(36).slice(2, 6) }); } }, 80); });
+  }
+  return new Promise((ok, falla) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', url);
+    x.setRequestHeader('Content-Type', archivo.type || 'application/octet-stream');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) alAvanzar(Math.round((e.loaded / e.total) * 100)); };
+    x.onload = () => (x.status >= 200 && x.status < 300 ? ok(JSON.parse(x.responseText)) : falla(new Error(`Google rechazó "${archivo.name}" (${x.status}).`)));
+    x.onerror = () => falla(new Error(`Se cortó la conexión al subir "${archivo.name}".`));
+    x.send(archivo);
+  });
+}
+
+// En Prensa cada archivo va a su subcarpeta según su tipo; el PDF queda en la carpeta principal.
+function carpetaPrensa(archivo, prep) {
+  const t = archivo.type || '';
+  if (t.startsWith('video/')) return prep.subcarpetas.video;
+  if (t.startsWith('audio/')) return prep.subcarpetas.audio;
+  if (t.startsWith('image/')) return prep.subcarpetas.fotos;
+  return prep.carpeta.id;
+}
+
+async function compartirWhatsApp({ archivos, copy, url }) {
+  const texto = [copy, url].filter(Boolean).join('\n\n');
+  if (archivos?.length && navigator.canShare?.({ files: archivos })) {
+    try { await navigator.share({ files: archivos, text: copy || '' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+}
+
+async function copiarTexto(t, msg) {
+  try { await navigator.clipboard.writeText(t); toast(msg); } catch { prompt('Copia el texto:', t); }
+}
+
+function abrirSubida(a) {
+  const destinoInicial = a.tipo === 'contenido' ? 'redes' : 'prensa';
+  let subida = null;
+  abrirModal({
+    titulo: `Subir material · ${a.titulo}`,
+    cuerpo: `
+      <p class="item-sub">${fechaLarga(a.fecha)}. El material se guarda en Google Drive, en la carpeta de esta actividad.</p>
+      <fieldset class="destinos">
+        <legend>¿Dónde se guarda?</legend>
+        ${Object.entries(DESTINOS).map(([k, n]) => `<label class="check"><input type="radio" name="destino" value="${k}" ${k === destinoInicial ? 'checked' : ''}> ${esc(n)}</label>`).join('')}
+        <p class="item-sub" id="destino-ayuda"></p>
+      </fieldset>
+      <label>Archivos (videos, imágenes, audios, PDF)<input type="file" name="archivos" multiple accept="video/*,image/*,audio/*,application/pdf"></label>
+      <label><span id="copy-etiqueta">Copy</span><textarea name="copy" rows="5" placeholder="Descripción que acompaña el material en redes sociales"></textarea></label>
+      <div id="subida-progreso" class="subida-progreso"></div>`,
+    onGuardar: async (datos) => {
+      const form = $('#modal-form');
+      const archivos = [...form.archivos.files];
+      const copy = (datos.copy || '').trim();
+      if (!archivos.length && !copy) throw new Error('Adjunta al menos un archivo o escribe el copy.');
+      const destino = datos.destino;
+      const prog = $('#subida-progreso');
+      $$('input, textarea', form).forEach((x) => { x.disabled = true; });
+      prog.innerHTML = '<div class="item-sub">Preparando la carpeta en Drive…</div>';
+      const prep = await state.db.drive('preparar', { destino, fecha: a.fecha, titulo: a.titulo });
+      prog.innerHTML = archivos.map((f, i) => `
+        <div class="subida-fila"><span>${esc(f.name)} <small>(${tamanoTxt(f.size)})</small></span>
+          <span class="barra"><i id="barra-${i}"></i></span></div>`).join('');
+      const subidos = [];
+      for (const [i, f] of archivos.entries()) {
+        const carpetaId = destino === 'prensa' ? carpetaPrensa(f, prep) : prep.carpeta.id;
+        const ses = await state.db.drive('iniciar_subida', { carpeta_id: carpetaId, nombre: f.name, tipo: f.type, tamano: f.size });
+        const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.width = `${p}%`; });
+        subidos.push({ id: r.id, nombre: f.name, tipo: f.type, tamano: f.size, url: `https://drive.google.com/file/d/${r.id}/view` });
+      }
+      if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy });
+      await state.db.guardarMaterial({
+        actividad_id: a.id, destino, copy: copy || null, carpeta_id: prep.carpeta.id, carpeta_url: prep.carpeta.url,
+        archivos: subidos, subido_por: state.perfil.nombre || state.perfil.email,
+      });
+      subida = { archivos, copy, url: prep.carpeta.url, destino };
+      setTimeout(() => abrirResultadoSubida(subida), 0);
+    },
+  });
+  const form = $('#modal-form');
+  const ayuda = {
+    redes: 'Videos e imágenes para las redes del Alcalde, con su copy.',
+    prensa: 'Paquete para medios: video bruto horizontal, audios, fotos y comunicado PDF. Cada archivo va a su subcarpeta. La carpeta queda pública con el enlace.',
+    municipalidad: 'Material que se comparte con las redes de la Municipalidad de Linares.',
+  };
+  const ajustar = () => {
+    const d = form.destino.value;
+    $('#destino-ayuda').textContent = ayuda[d];
+    $('#copy-etiqueta').textContent = d === 'prensa' ? 'Texto para medios (opcional)' : 'Copy';
+  };
+  $$('[name=destino]', form).forEach((r) => r.addEventListener('change', ajustar));
+  ajustar();
+  form.querySelector('[type=submit]').textContent = 'Subir a Drive';
+}
+
+function abrirResultadoSubida(s) {
+  abrirModal({
+    titulo: 'Material subido',
+    soloLectura: true,
+    cuerpo: `
+      <div class="alerta info">Quedó guardado en <b>${esc(DESTINOS[s.destino])}</b>. <a href="${esc(s.url)}" target="_blank" rel="noopener">Abrir carpeta en Drive</a></div>
+      <p class="item-sub">Para enviarlo al grupo <b>Contenidos</b>: presiona el botón, elige WhatsApp y luego el grupo.</p>
+      <div class="acciones-material">
+        <button type="button" class="btn btn-wsp" data-wsp>Enviar al WhatsApp</button>
+        ${s.copy ? '<button type="button" class="btn btn-sec" data-copiar-copy>Copiar copy</button>' : ''}
+        ${s.destino === 'prensa' ? '<button type="button" class="btn btn-sec" data-copiar-medios>Copiar enlace para medios</button>' : ''}
+      </div>`,
+  });
+  const m = $('#modal');
+  m.querySelector('[data-wsp]').disabled = false;
+  m.querySelector('[data-wsp]').onclick = () => compartirWhatsApp(s);
+  const cc = m.querySelector('[data-copiar-copy]');
+  if (cc) { cc.disabled = false; cc.onclick = () => copiarTexto(s.copy, 'Copy copiado.'); }
+  const cm = m.querySelector('[data-copiar-medios]');
+  if (cm) { cm.disabled = false; cm.onclick = () => copiarTexto(s.url, 'Enlace para medios copiado.'); }
+}
+
+function materialHTML(m) {
+  const archivos = m.archivos || [];
+  return `
+  <article class="material" data-material="${m.id}">
+    <div class="material-cab">
+      <span class="tag destino-${m.destino}">${esc(DESTINOS[m.destino])}</span>
+      ${m.actividad ? `<b>${esc(m.actividad.titulo)}</b> <span class="item-sub">${fechaCorta(m.actividad.fecha)}</span>` : ''}
+      <span class="item-sub sp-izq">${m.subido_por ? `Subido por ${esc(m.subido_por)}` : ''}</span>
+    </div>
+    ${archivos.length ? `<ul class="material-archivos">${archivos.map((f) => `<li><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.nombre)}</a> <small>${f.tamano ? tamanoTxt(f.tamano) : ''}</small></li>`).join('')}</ul>` : ''}
+    ${m.copy ? `<div class="material-copy">${esc(m.copy)}</div>` : ''}
+    <div class="acciones-material">
+      ${m.carpeta_url ? `<a class="btn btn-sec" href="${esc(m.carpeta_url)}" target="_blank" rel="noopener">Abrir carpeta</a>` : ''}
+      <button type="button" class="btn btn-wsp" data-m-wsp>Enviar al WhatsApp</button>
+      ${m.copy ? '<button type="button" class="btn btn-sec" data-m-copy>Copiar copy</button>' : ''}
+      ${m.destino === 'prensa' && m.carpeta_url ? '<button type="button" class="btn btn-sec" data-m-medios>Copiar enlace para medios</button>' : ''}
+      ${esAdmin() ? '<button type="button" class="btn-link peligro" data-m-borrar>Quitar de la lista</button>' : ''}
+    </div>
+  </article>`;
+}
+
+function enlazarMateriales(cont, lista) {
+  cont.querySelectorAll('[data-material]').forEach((el) => {
+    const m = lista.find((x) => x.id === el.dataset.material);
+    const archivoPrincipal = (m.archivos || []).find((f) => /^video\//.test(f.tipo)) || (m.archivos || [])[0];
+    el.querySelectorAll('button, a').forEach((b) => { b.disabled = false; });
+    el.querySelector('[data-m-wsp]').onclick = () => compartirWhatsApp({ copy: m.copy, url: archivoPrincipal?.url || m.carpeta_url });
+    const c = el.querySelector('[data-m-copy]'); if (c) c.onclick = () => copiarTexto(m.copy, 'Copy copiado.');
+    const md = el.querySelector('[data-m-medios]'); if (md) md.onclick = () => copiarTexto(m.carpeta_url, 'Enlace para medios copiado.');
+    const del = el.querySelector('[data-m-borrar]');
+    if (del) del.onclick = async () => {
+      if (!confirm('¿Quitar este material de la lista? Los archivos se mantienen en Google Drive.')) return;
+      try { await state.db.eliminarMaterial(m.id); el.remove(); toast('Quitado de la lista.'); } catch (e) { toast(e.message, 'error'); }
+    };
+  });
+}
+
+async function vistaRepositorio(v) {
+  const f = state.repo;
+  let lista = [];
+  let error = null;
+  try { lista = await state.db.listarMateriales(); } catch (e) { error = e.message; }
+  v.innerHTML = `
+  <header class="vista-cab"><div><h1>Repositorio</h1><p class="sub">Material de cada actividad guardado en Google Drive</p></div></header>
+  ${error ? `<div class="alerta error">El repositorio aún no está activado: ${esc(error)}</div>` : ''}
+  <div class="tabs">
+    ${Object.entries(DESTINOS).map(([k, n]) => `<button class="tab ${f.destino === k ? 'activo' : ''}" data-destino="${k}">${esc(n)} <small>(${lista.filter((m) => m.destino === k).length})</small></button>`).join('')}
+  </div>
+  <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar por actividad, copy o archivo…" value="${esc(f.q)}"></div>
+  <p class="sub">Para subir material, abre una actividad en el Calendario y usa <b>⬆ Subir material</b>.</p>
+  <div id="repo-lista"></div>`;
+  const pintar = () => {
+    const q = f.q.trim().toLowerCase();
+    const res = lista.filter((m) => m.destino === f.destino && (!q ||
+      [m.actividad?.titulo, m.copy, m.subido_por, ...(m.archivos || []).map((x) => x.nombre)].some((x) => x && x.toLowerCase().includes(q))))
+      .sort((a, b) => (b.actividad?.fecha || '').localeCompare(a.actividad?.fecha || '') || b.creado_en.localeCompare(a.creado_en));
+    const cont = $('#repo-lista');
+    cont.innerHTML = res.length ? res.map(materialHTML).join('') : vacio('No hay material en este repositorio todavía.');
+    enlazarMateriales(cont, res);
+  };
+  pintar();
+  $$('[data-destino]').forEach((t) => t.addEventListener('click', () => { f.destino = t.dataset.destino; router(); }));
+  $('#repo-q').addEventListener('input', (e) => { f.q = e.target.value; pintar(); });
 }
 
 function abrirEfemeride(e) {
