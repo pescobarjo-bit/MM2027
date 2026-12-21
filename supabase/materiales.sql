@@ -46,3 +46,8 @@ create policy materiales_borrar on public.materiales
   using (public.mi_rol() = 'admin');
 
 grant select, insert, update, delete on public.materiales to authenticated;
+
+-- La función "drive" lee el rol del usuario con la clave de servicio.
+-- En este proyecto las tablas no traen permisos por defecto, así que se otorgan aquí.
+grant usage on schema public to service_role;
+grant select on public.perfiles to service_role;
