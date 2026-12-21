@@ -82,6 +82,19 @@ async function crearSupabase(cfg) {
       ok(await sb.from('efemerides').delete().eq('id', id));
     },
 
+    async listarTurnos({ desde, hasta } = {}) {
+      let q = sb.from('turnos').select('fecha, funcionario');
+      if (desde) q = q.gte('fecha', desde);
+      if (hasta) q = q.lte('fecha', hasta);
+      return ok(await q.order('fecha').limit(5000));
+    },
+    async guardarTurno(fecha, funcionario) {
+      ok(await sb.from('turnos').upsert({ fecha, funcionario }, { onConflict: 'fecha' }));
+    },
+    async eliminarTurno(fecha) {
+      ok(await sb.from('turnos').delete().eq('fecha', fecha));
+    },
+
     async listarPerfiles() {
       return ok(await sb.from('perfiles').select('*').order('creado_en', { ascending: false }));
     },
@@ -130,6 +143,7 @@ function crearDemo() {
     };
     guardar();
   }
+  if (!datos.turnos) { datos.turnos = turnosEjemplo(); guardar(); }
 
   const ordenar = (lista, orden) => lista.sort((a, b) => {
     const c = a.fecha.localeCompare(b.fecha) || (a.hora || '').localeCompare(b.hora || '');
@@ -191,10 +205,29 @@ function crearDemo() {
       datos.efemerides = datos.efemerides.filter((e) => e.id !== id); guardar();
     },
 
+    async listarTurnos({ desde, hasta } = {}) {
+      return Object.entries(datos.turnos)
+        .filter(([f]) => (!desde || f >= desde) && (!hasta || f <= hasta))
+        .map(([fecha, funcionario]) => ({ fecha, funcionario }));
+    },
+    async guardarTurno(fecha, funcionario) { datos.turnos[fecha] = funcionario; guardar(); },
+    async eliminarTurno(fecha) { delete datos.turnos[fecha]; guardar(); },
+
     async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },
     async actualizarRol(id, rol) { datos.perfiles.find((p) => p.id === id).rol = rol; guardar(); },
     async eliminarPerfil(id) { datos.perfiles = datos.perfiles.filter((p) => p.id !== id); guardar(); },
   };
+}
+
+function turnosEjemplo() {
+  const ids = ['pablo', 'manuel', 'mauricio'];
+  const turnos = {};
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - 20);
+  for (let i = 0; i < 50; i++, d.setDate(d.getDate() + 1)) {
+    const f = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    turnos[f] = ids[Math.floor(i / 7) % 3];
+  }
+  return turnos;
 }
 
 function actividadesEjemplo(uid) {

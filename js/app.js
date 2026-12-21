@@ -10,6 +10,7 @@ const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const ROLES = { pendiente: 'Pendiente', lector: 'Lector', editor: 'Editor', admin: 'Administrador' };
 const ESTADOS = { planificada: 'Planificada', realizada: 'Realizada', cancelada: 'Cancelada' };
 const TIPOS = { actividad: 'Actividad', contenido: 'Contenido' };
+const TURNOS = Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, t]));
 const AMBITOS = { local: 'Local', regional: 'Regional', nacional: 'Nacional', internacional: 'Internacional' };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -44,9 +45,19 @@ const state = {
   filtroTipo: '',
   hist: { q: '', tipo: '', categoria: '', estado: '', desde: '', hasta: '' },
   efeMes: new Date().getMonth() + 1,
+  turnos: new Map(),
+  turnoAnio: new Date().getFullYear(),
 };
 const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
 const esAdmin = () => state.perfil?.rol === 'admin';
+const cargarTurnos = async (desde, hasta) => {
+  try {
+    const lista = await state.db.listarTurnos({ desde, hasta });
+    lista.forEach((t) => state.turnos.set(t.fecha, t.funcionario));
+  } catch { /* si la tabla aún no existe, la plataforma sigue funcionando sin turnos */ }
+};
+const turnoDe = (fechaISO) => TURNOS[state.turnos.get(fechaISO)] || null;
+const quitarColorTurno = (clases) => clases.replace(/\bturno-(azul|amarillo|verde)\b/g, '').trim();
 const cachear = (lista) => lista.forEach((a) => state.cache.set(a.id, a));
 const efemeridesDe = (fechaISO) => {
   const d = parse(fechaISO);
@@ -182,6 +193,7 @@ function renderShell() {
   const links = [
     ['inicio', 'Inicio'],
     ['calendario', 'Calendario'],
+    ['turnos', 'Turnos'],
     ['historico', 'Actividades anteriores'],
     ['efemerides', 'Efemérides'],
   ];
@@ -242,7 +254,7 @@ async function router() {
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   const vistas = {
     inicio: vistaInicio, calendario: vistaCalendario, historico: vistaHistorico,
-    efemerides: vistaEfemerides, usuarios: vistaUsuarios,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos,
   };
   const fn = vistas[ruta] || vistaInicio;
   $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta));
@@ -279,6 +291,37 @@ function efeTag(e) {
   return `<button class="efe-tag ambito-${e.ambito}" data-efe="${e.id}" title="${esc(e.descripcion || '')}">★ ${esc(e.titulo)}</button>`;
 }
 
+function turnoTag(t) {
+  return t ? `<span class="turno-tag turno-${t.color}" title="Turno: ${esc(t.nombre)}">Turno: ${esc(t.corto)}</span>` : '';
+}
+
+// Selector de turno (solo admin). Guarda al cambiar.
+function selectorTurno(fecha, clase = '') {
+  const actual = state.turnos.get(fecha) || '';
+  return `<select class="turno-select ${clase} ${actual ? `turno-${TURNOS[actual]?.color}` : ''}" data-turno-fecha="${fecha}" aria-label="Turno del ${fecha}">
+    <option value="">—</option>${CONFIG.TURNOS.map((t) => `<option value="${t.id}" ${t.id === actual ? 'selected' : ''}>${esc(t.corto)}</option>`).join('')}
+  </select>`;
+}
+
+async function cambiarTurno(sel, alTerminar) {
+  const fecha = sel.dataset.turnoFecha;
+  const valor = sel.value;
+  sel.disabled = true;
+  try {
+    if (valor) await state.db.guardarTurno(fecha, valor);
+    else await state.db.eliminarTurno(fecha);
+    if (valor) state.turnos.set(fecha, valor); else state.turnos.delete(fecha);
+    sel.className = quitarColorTurno(sel.className) + (valor ? ` turno-${TURNOS[valor].color}` : '');
+    toast(valor ? `Turno del ${fechaLarga(fecha).toLowerCase()}: ${TURNOS[valor].nombre}.` : 'Turno eliminado.');
+    alTerminar?.();
+  } catch (e) {
+    sel.value = state.turnos.get(fecha) || '';
+    toast(e.message, 'error');
+  } finally {
+    sel.disabled = false;
+  }
+}
+
 function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
 
 // ---------------------------------------------------------------------
@@ -290,6 +333,7 @@ async function vistaInicio(v) {
   const fin = sumar(ini, 6);
   const acts = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
   cachear(acts);
+  await cargarTurnos(iso(ini), iso(fin));
 
   const proximas = [];
   for (let i = 0; i < 30; i++) {
@@ -328,6 +372,7 @@ async function vistaInicio(v) {
           <div class="dia-cab">
             <span>${fechaLarga(d)}</span>
             ${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}
+            ${turnoTag(turnoDe(d))}
             ${puedeEditar() ? `<button class="btn-mini" data-nuevo="${d}" title="Agregar en este día">+</button>` : ''}
           </div>
           ${efes.length ? `<div class="efes">${efes.map(efeTag).join('')}</div>` : ''}
@@ -362,6 +407,7 @@ async function vistaCalendario(v) {
   const fin = sumar(lunes(new Date(m.getFullYear(), m.getMonth() + 1, 0)), 6);
   const todas = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
   cachear(todas);
+  await cargarTurnos(iso(ini), iso(fin));
   const acts = state.filtroTipo ? todas.filter((a) => a.tipo === state.filtroTipo) : todas;
 
   const celdas = [];
@@ -388,7 +434,8 @@ async function vistaCalendario(v) {
       ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">+ Nueva</button>` : ''}
     </div>
   </header>
-  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos en el mes</p>
+  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos en el mes
+    <span class="turno-leyenda-mini">Turnos: ${CONFIG.TURNOS.map((t) => `<span class="turno-tag turno-${t.color}">${esc(t.corto)}</span>`).join(' ')}</span></p>
 
   <div class="cal-layout">
     <div class="cal">
@@ -399,9 +446,10 @@ async function vistaCalendario(v) {
         return `
         <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
           <div class="cal-num">${parse(d).getDate()}</div>
+          ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
           ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">★ ${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
           <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
-          <div class="cal-puntos">${efes.length ? '<i class="punto efe"></i>' : ''}${delDia.map((a) => `<i class="punto tipo-${a.tipo}"></i>`).join('')}</div>
+          <div class="cal-puntos">${turnoDe(d) ? `<i class="punto turno-${turnoDe(d).color}"></i>` : ''}${efes.length ? '<i class="punto efe"></i>' : ''}${delDia.map((a) => `<i class="punto tipo-${a.tipo}"></i>`).join('')}</div>
         </div>`;
       }).join('')}
     </div>
@@ -412,8 +460,13 @@ async function vistaCalendario(v) {
     const d = state.diaSel;
     const delDia = acts.filter((a) => a.fecha === d);
     const efes = efemeridesDe(d);
+    const t = turnoDe(d);
     $('#cal-detalle').innerHTML = `
       <h2>${fechaLarga(d)}</h2>
+      <div class="turno-dia ${t ? `turno-${t.color}` : 'sin-turno'}">
+        <span class="turno-dia-et">Turno en terreno</span>
+        ${esAdmin() ? selectorTurno(d, 'turno-select-grande') : `<b>${t ? esc(t.nombre) : 'Sin turno asignado'}</b>`}
+      </div>
       ${efes.map((e) => `
         <div class="efe-item" data-efe="${e.id}">
           <div><div class="efe-titulo">★ ${esc(e.titulo)}</div>
@@ -424,6 +477,11 @@ async function vistaCalendario(v) {
       ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar en este día</button>` : ''}`;
   };
   renderDetalle();
+
+  $('#cal-detalle').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-turno-fecha]');
+    if (sel) cambiarTurno(sel, () => router());
+  });
 
   $('.cal').addEventListener('click', (e) => {
     if (e.target.closest('[data-act]')) return;
@@ -442,6 +500,77 @@ async function vistaCalendario(v) {
   $('#mes-sig').onclick = () => mover(1);
   $('#mes-hoy').onclick = () => { state.mes = null; state.diaSel = null; router(); };
   $('#filtro-tipo').onchange = (e) => { state.filtroTipo = e.target.value; router(); };
+}
+
+// ---------------------------------------------------------------------
+// TURNOS: calendario anual de acompañamiento al Alcalde
+// ---------------------------------------------------------------------
+async function vistaTurnos(v) {
+  const anio = state.turnoAnio;
+  await cargarTurnos(`${anio}-01-01`, `${anio}-12-31`);
+  const admin = esAdmin();
+  const hISO = iso(hoy());
+  const contar = () => {
+    const c = Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, 0]));
+    state.turnos.forEach((f, fecha) => { if (fecha.startsWith(`${anio}-`) && f in c) c[f]++; });
+    return c;
+  };
+  const leyenda = (c) => CONFIG.TURNOS.map((t) =>
+    `<span class="turno-tag turno-${t.color}">${esc(t.nombre)} · ${c[t.id]} día${c[t.id] === 1 ? '' : 's'}</span>`).join('');
+
+  const mesHTML = (m) => {
+    const primero = new Date(anio, m, 1);
+    const ultimo = new Date(anio, m + 1, 0);
+    const blancos = (primero.getDay() + 6) % 7;
+    const celdas = [];
+    for (let i = 0; i < blancos; i++) celdas.push('<div class="tm-celda vacia"></div>');
+    for (let d = 1; d <= ultimo.getDate(); d++) {
+      const f = iso(new Date(anio, m, d));
+      const t = turnoDe(f);
+      celdas.push(`
+        <div class="tm-celda ${t ? `turno-${t.color}` : ''} ${f === hISO ? 'es-hoy' : ''}" title="${t ? esc(t.nombre) : 'Sin turno'}">
+          <span class="tm-num">${d}</span>
+          <span class="tm-nombre">${t ? esc(t.corto) : ''}</span>
+          ${admin ? selectorTurno(f) : ''}
+        </div>`);
+    }
+    return `
+      <section class="tm-mes">
+        <h3>${cap(MESES[m])}</h3>
+        <div class="tm-grid">
+          ${DIAS.map((n) => `<div class="tm-dia-nombre">${n}</div>`).join('')}
+          ${celdas.join('')}
+        </div>
+      </section>`;
+  };
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div class="cal-nav">
+      <button class="btn btn-sec" id="anio-ant" aria-label="Año anterior">‹</button>
+      <h1>Turnos ${anio}</h1>
+      <button class="btn btn-sec" id="anio-sig" aria-label="Año siguiente">›</button>
+    </div>
+  </header>
+  <p class="sub">Funcionario de comunicaciones que acompaña en terreno al Alcalde cada día.
+    ${admin ? 'Elige el turno de cada día en su desplegable: se guarda al instante.' : 'Solo un administrador puede modificar los turnos.'}</p>
+  <div class="turno-leyenda">${leyenda(contar())}</div>
+  <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
+
+  $('.tm-anio').addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-turno-fecha]');
+    if (!sel) return;
+    cambiarTurno(sel, () => {
+      const celda = sel.closest('.tm-celda');
+      const t = turnoDe(sel.dataset.turnoFecha);
+      celda.className = quitarColorTurno(celda.className) + (t ? ` turno-${t.color}` : '');
+      celda.title = t ? t.nombre : 'Sin turno';
+      celda.querySelector('.tm-nombre').textContent = t ? t.corto : '';
+      $('.turno-leyenda').innerHTML = leyenda(contar());
+    });
+  });
+  $('#anio-ant').onclick = () => { state.turnoAnio--; router(); };
+  $('#anio-sig').onclick = () => { state.turnoAnio++; router(); };
 }
 
 // ---------------------------------------------------------------------
@@ -582,7 +711,7 @@ async function vistaUsuarios(v) {
     Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <i>Pendiente</i> y tú le asignas un rol.
   </div>
   <div class="roles-info">
-    <div><b>Administrador</b> Todo, más gestionar usuarios y permisos.</div>
+    <div><b>Administrador</b> Todo, más gestionar usuarios, permisos y turnos.</div>
     <div><b>Editor</b> Ve todo. Crea, edita y elimina actividades, contenidos y efemérides.</div>
     <div><b>Lector</b> Ve todo. No puede modificar.</div>
     <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
