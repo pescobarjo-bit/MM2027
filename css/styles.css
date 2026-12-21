@@ -390,4 +390,5 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .red-logo svg { width: 34px; height: 34px; fill: #fff; }
 .red-nombre { font-weight: 800; font-size: 1.1rem; }
 .red-usuario { color: var(--texto-2); font-size: .9rem; }
+.redes-titulo { margin: 1.8rem 0 .9rem; font-size: 1.2rem; }
 .red-ir { margin-top: .5rem; font-size: .85rem; font-weight: 700; color: var(--azul); }

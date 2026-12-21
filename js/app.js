@@ -1,7 +1,7 @@
 import { CONFIG } from './config.js';
 import { crearDB } from './db.js';
 import { FERIADOS } from './feriados.js';
-import { REDES } from './redes.js';
+import { REDES, CANALES_DIFUSION } from './redes.js';
 
 // ---------------------------------------------------------------------
 // Constantes y utilidades
@@ -791,17 +791,18 @@ async function vistaEfemerides(v) {
 // REDES sociales del Alcalde
 // ---------------------------------------------------------------------
 async function vistaRedes(v) {
-  v.innerHTML = `
-  <header class="vista-cab"><div><h1>Redes</h1><p class="sub">Plataformas sociales del Alcalde Mario Meza</p></div></header>
-  <div class="redes-grid">
-    ${REDES.map((r) => `
+  const tarjetas = (lista) => lista.map((r) => `
       <a class="red-card" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" style="--red: ${r.color}">
         <span class="red-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${r.icono}"/></svg></span>
         <span class="red-nombre">${esc(r.nombre)}</span>
         <span class="red-usuario">${esc(r.usuario)}</span>
         <span class="red-ir">Abrir ${esc(r.nombre)} ↗</span>
-      </a>`).join('')}
-  </div>`;
+      </a>`).join('');
+  v.innerHTML = `
+  <header class="vista-cab"><div><h1>Redes</h1><p class="sub">Plataformas sociales del Alcalde Mario Meza</p></div></header>
+  <div class="redes-grid">${tarjetas(REDES)}</div>
+  <h2 class="redes-titulo">Canales de difusión</h2>
+  <div class="redes-grid">${tarjetas(CANALES_DIFUSION)}</div>`;
 }
 
 // ---------------------------------------------------------------------
