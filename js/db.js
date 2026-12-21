@@ -1,0 +1,228 @@
+// =====================================================================
+// Capa de datos. Dos implementaciones con la misma interfaz:
+//   - Supabase (producción)
+//   - Demo (localStorage, sin servidor)
+// =====================================================================
+import { EFEMERIDES_BASE } from './efemerides-base.js';
+
+export async function crearDB(cfg) {
+  if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY) return crearSupabase(cfg);
+  return crearDemo();
+}
+
+// ---------------------------------------------------------------------
+// SUPABASE
+// ---------------------------------------------------------------------
+async function crearSupabase(cfg) {
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  const ok = ({ data, error }) => {
+    if (error) throw new Error(traducirError(error.message));
+    return data;
+  };
+
+  return {
+    modo: 'supabase',
+
+    async sesion() {
+      const { data } = await sb.auth.getSession();
+      return data.session;
+    },
+    onCambioSesion(cb) {
+      // setTimeout: evita bloqueos al llamar a Supabase dentro del callback.
+      sb.auth.onAuthStateChange((_evento, sesion) => setTimeout(() => cb(sesion), 0));
+    },
+    async entrar(email, password) {
+      ok(await sb.auth.signInWithPassword({ email, password }));
+    },
+    async registrar(email, password, nombre) {
+      const data = ok(await sb.auth.signUp({
+        email, password,
+        options: { data: { nombre }, emailRedirectTo: location.origin + location.pathname },
+      }));
+      return { requiereConfirmacion: !data.session };
+    },
+    async recuperar(email) {
+      ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
+    },
+    async salir() {
+      await sb.auth.signOut();
+    },
+    async miPerfil() {
+      const s = await this.sesion();
+      if (!s) return null;
+      return ok(await sb.from('perfiles').select('*').eq('id', s.user.id).maybeSingle());
+    },
+
+    async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
+      let q = sb.from('actividades').select('*');
+      if (desde) q = q.gte('fecha', desde);
+      if (hasta) q = q.lte('fecha', hasta);
+      q = q.order('fecha', { ascending: orden === 'asc' })
+           .order('hora', { ascending: true, nullsFirst: true })
+           .limit(5000);
+      return ok(await q);
+    },
+    async guardarActividad({ id, ...campos }) {
+      if (id) return ok(await sb.from('actividades').update(campos).eq('id', id).select().single());
+      return ok(await sb.from('actividades').insert(campos).select().single());
+    },
+    async eliminarActividad(id) {
+      ok(await sb.from('actividades').delete().eq('id', id));
+    },
+
+    async listarEfemerides() {
+      return ok(await sb.from('efemerides').select('*').order('mes').order('dia'));
+    },
+    async guardarEfemeride({ id, ...campos }) {
+      if (id) return ok(await sb.from('efemerides').update(campos).eq('id', id).select().single());
+      return ok(await sb.from('efemerides').insert(campos).select().single());
+    },
+    async eliminarEfemeride(id) {
+      ok(await sb.from('efemerides').delete().eq('id', id));
+    },
+
+    async listarPerfiles() {
+      return ok(await sb.from('perfiles').select('*').order('creado_en', { ascending: false }));
+    },
+    async actualizarRol(id, rol) {
+      ok(await sb.from('perfiles').update({ rol }).eq('id', id));
+    },
+    async eliminarPerfil(id) {
+      ok(await sb.from('perfiles').delete().eq('id', id));
+    },
+  };
+}
+
+function traducirError(msg) {
+  const mapa = {
+    'Invalid login credentials': 'Correo o contraseña incorrectos.',
+    'Email not confirmed': 'Debes confirmar tu correo antes de entrar.',
+    'User already registered': 'Ese correo ya está registrado.',
+    'Password should be at least 6 characters': 'La contraseña debe tener al menos 6 caracteres.',
+  };
+  for (const [en, es] of Object.entries(mapa)) if (msg.includes(en)) return es;
+  if (/row-level security/i.test(msg)) return 'No tienes permiso para esta acción.';
+  return msg;
+}
+
+// ---------------------------------------------------------------------
+// DEMO (localStorage)
+// ---------------------------------------------------------------------
+function crearDemo() {
+  const CLAVE = 'plataforma-contenidos-demo-v1';
+  const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()));
+  let datos = JSON.parse(localStorage.getItem(CLAVE) || 'null');
+  const guardar = () => localStorage.setItem(CLAVE, JSON.stringify(datos));
+  const subs = [];
+  const avisar = () => subs.forEach((cb) => cb(datos.sesion));
+
+  if (!datos) {
+    datos = {
+      sesion: null,
+      perfiles: [
+        { id: 'demo', email: 'demo@ejemplo.cl', nombre: 'Usuario Demo', rol: 'admin', creado_en: new Date().toISOString() },
+        { id: uid(), email: 'periodista@ejemplo.cl', nombre: 'Periodista', rol: 'editor', creado_en: new Date().toISOString() },
+        { id: uid(), email: 'nuevo@ejemplo.cl', nombre: 'Nuevo usuario', rol: 'pendiente', creado_en: new Date().toISOString() },
+      ],
+      actividades: actividadesEjemplo(uid),
+      efemerides: EFEMERIDES_BASE.map((e) => ({ id: uid(), idea_contenido: null, ...e })),
+    };
+    guardar();
+  }
+
+  const ordenar = (lista, orden) => lista.sort((a, b) => {
+    const c = a.fecha.localeCompare(b.fecha) || (a.hora || '').localeCompare(b.hora || '');
+    return orden === 'asc' ? c : -c;
+  });
+
+  return {
+    modo: 'demo',
+    async sesion() { return datos.sesion; },
+    onCambioSesion(cb) { subs.push(cb); },
+    async entrarDemo(rol) {
+      datos.perfiles.find((p) => p.id === 'demo').rol = rol;
+      datos.sesion = { user: { id: 'demo' } };
+      guardar(); avisar();
+    },
+    async cambiarRolDemo(rol) {
+      datos.perfiles.find((p) => p.id === 'demo').rol = rol;
+      guardar();
+    },
+    async reiniciarDemo() { localStorage.removeItem(CLAVE); },
+    async entrar() { throw new Error('En modo demo usa los botones de acceso.'); },
+    async registrar() { throw new Error('El registro requiere conectar Supabase.'); },
+    async recuperar() { throw new Error('Requiere conectar Supabase.'); },
+    async salir() { datos.sesion = null; guardar(); avisar(); },
+    async miPerfil() { return datos.perfiles.find((p) => p.id === datos.sesion?.user.id) ?? null; },
+
+    async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
+      const r = datos.actividades.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta));
+      return ordenar(r.map((a) => ({ ...a })), orden);
+    },
+    async guardarActividad(a) {
+      if (a.id) {
+        const i = datos.actividades.findIndex((x) => x.id === a.id);
+        datos.actividades[i] = { ...datos.actividades[i], ...a };
+      } else {
+        a = { ...a, id: uid(), creado_en: new Date().toISOString() };
+        datos.actividades.push(a);
+      }
+      guardar(); return a;
+    },
+    async eliminarActividad(id) {
+      datos.actividades = datos.actividades.filter((a) => a.id !== id); guardar();
+    },
+
+    async listarEfemerides() {
+      return [...datos.efemerides].sort((a, b) => a.mes - b.mes || a.dia - b.dia);
+    },
+    async guardarEfemeride(e) {
+      if (e.id) {
+        const i = datos.efemerides.findIndex((x) => x.id === e.id);
+        datos.efemerides[i] = { ...datos.efemerides[i], ...e };
+      } else {
+        e = { ...e, id: uid() };
+        datos.efemerides.push(e);
+      }
+      guardar(); return e;
+    },
+    async eliminarEfemeride(id) {
+      datos.efemerides = datos.efemerides.filter((e) => e.id !== id); guardar();
+    },
+
+    async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },
+    async actualizarRol(id, rol) { datos.perfiles.find((p) => p.id === id).rol = rol; guardar(); },
+    async eliminarPerfil(id) { datos.perfiles = datos.perfiles.filter((p) => p.id !== id); guardar(); },
+  };
+}
+
+function actividadesEjemplo(uid) {
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const f = (n) => {
+    const d = new Date(hoy); d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const base = [
+    [-40, '10:00', 'actividad', 'Inauguración de plaza activa', 'Obras', null, 'realizada', 'Sector norte'],
+    [-33, '09:30', 'actividad', 'Operativo de salud en sector rural', 'Salud', null, 'realizada', 'Posta rural'],
+    [-26, '18:00', 'actividad', 'Cuenta a juntas de vecinos', 'Reunión', null, 'realizada', 'Salón municipal'],
+    [-20, '11:00', 'contenido', 'Video resumen operativo de salud', 'Salud', 'Instagram', 'realizada', null],
+    [-12, '12:00', 'actividad', 'Entrega de becas municipales', 'Educación', null, 'realizada', 'Teatro municipal'],
+    [-8,  '16:00', 'actividad', 'Visita a obras de pavimentación', 'Obras', null, 'realizada', 'Villa centro'],
+    [-5,  null,    'contenido', 'Cápsula: avance de obras', 'Obras', 'Facebook', 'realizada', null],
+    [-2,  '19:00', 'actividad', 'Concierto en la plaza', 'Cultura', null, 'realizada', 'Plaza de Armas'],
+    [0,   '09:00', 'actividad', 'Reunión de equipo de comunicaciones', 'Reunión', null, 'planificada', 'Alcaldía'],
+    [0,   null,    'contenido', 'Post efeméride del día', 'Otro', 'Instagram', 'planificada', null],
+    [1,   '11:00', 'actividad', 'Recorrido por talleres deportivos', 'Deporte', null, 'planificada', 'Estadio municipal'],
+    [2,   null,    'contenido', 'Reel: talleres de verano', 'Deporte', 'TikTok', 'planificada', null],
+    [3,   '10:30', 'actividad', 'Firma de convenio con universidad', 'Ceremonia', null, 'planificada', 'Alcaldía'],
+    [4,   null,    'contenido', 'Nota web: convenio universitario', 'Educación', 'Web', 'planificada', null],
+    [9,   '17:00', 'actividad', 'Cabildo ciudadano', 'Social', null, 'planificada', 'Gimnasio municipal'],
+    [15,  '10:00', 'actividad', 'Lanzamiento programa medioambiental', 'Medio ambiente', null, 'planificada', 'Parque comunal'],
+  ];
+  return base.map(([n, hora, tipo, titulo, categoria, canal, estado, lugar]) => ({
+    id: uid(), fecha: f(n), hora, tipo, titulo, categoria, canal, estado, lugar,
+    descripcion: null, responsable: null, enlace: null, creado_en: new Date().toISOString(),
+  }));
+}

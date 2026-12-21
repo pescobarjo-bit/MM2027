@@ -1,0 +1,741 @@
+import { CONFIG } from './config.js';
+import { crearDB } from './db.js';
+
+// ---------------------------------------------------------------------
+// Constantes y utilidades
+// ---------------------------------------------------------------------
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+  'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const ROLES = { pendiente: 'Pendiente', lector: 'Lector', editor: 'Editor', admin: 'Administrador' };
+const ESTADOS = { planificada: 'Planificada', realizada: 'Realizada', cancelada: 'Cancelada' };
+const TIPOS = { actividad: 'Actividad', contenido: 'Contenido' };
+const AMBITOS = { local: 'Local', regional: 'Regional', nacional: 'Nacional', internacional: 'Internacional' };
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const opciones = (obj, sel) => Object.entries(obj)
+  .map(([v, t]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const hoy = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const sumar = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const lunes = (d) => sumar(d, -((d.getDay() + 6) % 7));
+const fechaLarga = (s) => cap(parse(s).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }));
+const fechaCorta = (s) => parse(s).toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
+const hora = (h) => (h ? h.slice(0, 5) : '');
+
+// ---------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------
+const app = $('#app');
+const state = {
+  db: null,
+  uid: undefined,
+  perfil: null,
+  efemerides: [],
+  cache: new Map(),
+  mes: null,
+  diaSel: null,
+  filtroTipo: '',
+  hist: { q: '', tipo: '', categoria: '', estado: '', desde: '', hasta: '' },
+  efeMes: new Date().getMonth() + 1,
+};
+const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
+const esAdmin = () => state.perfil?.rol === 'admin';
+const cachear = (lista) => lista.forEach((a) => state.cache.set(a.id, a));
+const efemeridesDe = (fechaISO) => {
+  const d = parse(fechaISO);
+  return state.efemerides.filter((e) => e.dia === d.getDate() && e.mes === d.getMonth() + 1);
+};
+
+function toast(msg, tipo = 'ok') {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = `toast toast-${tipo}`;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+
+// ---------------------------------------------------------------------
+// Arranque y sesión
+// ---------------------------------------------------------------------
+async function iniciar() {
+  document.title = CONFIG.TITULO;
+  try {
+    state.db = await crearDB(CONFIG);
+  } catch (e) {
+    app.innerHTML = `<div class="centro"><div class="alerta error">No se pudo iniciar: ${esc(e.message)}</div></div>`;
+    return;
+  }
+  state.db.onCambioSesion((s) => {
+    const uid = s?.user?.id ?? null;
+    if (uid !== state.uid) cargarSesion();
+  });
+  window.addEventListener('hashchange', router);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarModal(); });
+  await cargarSesion();
+}
+
+async function cargarSesion() {
+  const s = await state.db.sesion();
+  state.uid = s?.user?.id ?? null;
+  if (!s) { state.perfil = null; return vistaLogin(); }
+  try { state.perfil = await state.db.miPerfil(); } catch { state.perfil = null; }
+  if (!state.perfil || state.perfil.rol === 'pendiente') return vistaPendiente();
+  try { state.efemerides = await state.db.listarEfemerides(); } catch { state.efemerides = []; }
+  renderShell();
+  router();
+}
+
+function vistaLogin(modo = 'entrar') {
+  const demo = state.db.modo === 'demo';
+  app.innerHTML = `
+  <div class="centro">
+    <div class="login">
+      <div class="login-marca">
+        <div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div>
+        <h1>${esc(CONFIG.TITULO)}</h1>
+        <p>${esc(CONFIG.SUBTITULO)}</p>
+      </div>
+      ${demo ? `
+        <div class="alerta info">
+          <b>Modo demo.</b> No hay base de datos conectada: los datos se guardan solo en este navegador.
+          Para usar la plataforma real, configura Supabase en <code>js/config.js</code>.
+        </div>
+        <p class="etiqueta">Entrar como:</p>
+        <div class="demo-roles">
+          <button class="btn" data-demo="admin">Administrador</button>
+          <button class="btn btn-sec" data-demo="editor">Editor</button>
+          <button class="btn btn-sec" data-demo="lector">Lector</button>
+        </div>` : `
+        <form id="form-login" class="form">
+          ${modo === 'registro' ? '<label>Nombre<input name="nombre" required autocomplete="name"></label>' : ''}
+          <label>Correo<input name="email" type="email" required autocomplete="email"></label>
+          ${modo !== 'recuperar' ? `<label>Contraseña<input name="password" type="password" minlength="6" required autocomplete="${modo === 'registro' ? 'new-password' : 'current-password'}"></label>` : ''}
+          <button class="btn btn-bloque" type="submit">${{ entrar: 'Entrar', registro: 'Crear cuenta', recuperar: 'Enviar enlace' }[modo]}</button>
+        </form>
+        <div class="login-links">
+          ${modo !== 'entrar' ? '<a href="#" data-modo="entrar">Ya tengo cuenta</a>' : '<a href="#" data-modo="registro">Solicitar acceso</a>'}
+          ${modo === 'entrar' ? '<a href="#" data-modo="recuperar">Olvidé mi contraseña</a>' : ''}
+        </div>`}
+    </div>
+  </div>`;
+
+  $$('[data-demo]').forEach((b) => b.addEventListener('click', () => state.db.entrarDemo(b.dataset.demo)));
+  $$('[data-modo]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); vistaLogin(a.dataset.modo); }));
+  $('#form-login')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      if (modo === 'entrar') {
+        await state.db.entrar(f.email, f.password);
+      } else if (modo === 'registro') {
+        const r = await state.db.registrar(f.email, f.password, f.nombre);
+        toast(r.requiereConfirmacion
+          ? 'Cuenta creada. Revisa tu correo para confirmarla.'
+          : 'Cuenta creada. Un administrador debe aprobar tu acceso.');
+        if (r.requiereConfirmacion) vistaLogin('entrar');
+      } else {
+        await state.db.recuperar(f.email);
+        toast('Si el correo existe, recibirás un enlace para restablecer la contraseña.');
+        vistaLogin('entrar');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function vistaPendiente() {
+  app.innerHTML = `
+  <div class="centro">
+    <div class="login">
+      <div class="login-marca"><div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div><h1>Acceso pendiente</h1></div>
+      <p>Tu cuenta${state.perfil ? ` (<b>${esc(state.perfil.email)}</b>)` : ''} fue creada, pero un administrador debe asignarte un rol antes de que puedas ver la plataforma.</p>
+      <div class="demo-roles">
+        <button class="btn" id="btn-reintentar">Volver a comprobar</button>
+        <button class="btn btn-sec" id="btn-salir">Cerrar sesión</button>
+      </div>
+    </div>
+  </div>`;
+  $('#btn-reintentar').onclick = cargarSesion;
+  $('#btn-salir').onclick = () => state.db.salir();
+}
+
+// ---------------------------------------------------------------------
+// Estructura principal y navegación
+// ---------------------------------------------------------------------
+function renderShell() {
+  const links = [
+    ['inicio', 'Inicio'],
+    ['calendario', 'Calendario'],
+    ['historico', 'Actividades anteriores'],
+    ['efemerides', 'Efemérides'],
+  ];
+  if (esAdmin()) links.push(['usuarios', 'Usuarios y permisos']);
+  const demo = state.db.modo === 'demo';
+
+  app.innerHTML = `
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="marca">
+        <div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div>
+        <div><div class="marca-titulo">${esc(CONFIG.TITULO)}</div><div class="marca-sub">${esc(CONFIG.SUBTITULO)}</div></div>
+      </div>
+      <nav>${links.map(([r, t]) => `<a href="#/${r}" data-ruta="${r}">${t}</a>`).join('')}</nav>
+      <div class="usuario">
+        <div class="usuario-nombre">${esc(state.perfil.nombre || state.perfil.email)}</div>
+        ${demo
+          ? `<select id="rol-demo" title="Probar permisos" aria-label="Rol de prueba">${opciones({ admin: 'Administrador', editor: 'Editor', lector: 'Lector' }, state.perfil.rol)}</select>`
+          : `<span class="badge rol-${state.perfil.rol}">${ROLES[state.perfil.rol]}</span>`}
+        <button class="btn-link" id="btn-salir">Cerrar sesión</button>
+      </div>
+    </aside>
+    <div class="principal">
+      ${demo ? '<div class="banda-demo">Modo demo: los datos se guardan solo en este navegador. <button class="btn-link" id="btn-reset">Reiniciar datos</button></div>' : ''}
+      <main id="vista" class="vista"></main>
+    </div>
+  </div>`;
+
+  $('#btn-salir').onclick = () => state.db.salir();
+  $('#btn-reset')?.addEventListener('click', async () => {
+    if (!confirm('¿Borrar los datos de demo y volver a los de ejemplo?')) return;
+    await state.db.reiniciarDemo();
+    location.reload();
+  });
+  $('#rol-demo')?.addEventListener('change', async (e) => {
+    await state.db.cambiarRolDemo(e.target.value);
+    await cargarSesion();
+    toast(`Ahora ves la plataforma como ${ROLES[e.target.value]}.`);
+  });
+
+  // Delegación de clics para abrir fichas
+  $('#vista').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]');
+    if (act) return abrirActividad(state.cache.get(act.dataset.act));
+    const nuevo = e.target.closest('[data-nuevo]');
+    if (nuevo) return abrirActividad(null, nuevo.dataset.nuevo || iso(hoy()));
+    const efe = e.target.closest('[data-efe]');
+    if (efe) return abrirEfemeride(state.efemerides.find((x) => x.id === efe.dataset.efe));
+    if (e.target.closest('[data-efe-nueva]')) return abrirEfemeride(null);
+  });
+}
+
+async function router() {
+  if (!state.perfil || state.perfil.rol === 'pendiente') return;
+  const vista = $('#vista');
+  if (!vista) return;
+  let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
+  if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
+  const vistas = {
+    inicio: vistaInicio, calendario: vistaCalendario, historico: vistaHistorico,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios,
+  };
+  const fn = vistas[ruta] || vistaInicio;
+  $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta));
+  vista.innerHTML = '<div class="cargando">Cargando…</div>';
+  try {
+    await fn(vista);
+  } catch (e) {
+    vista.innerHTML = `<div class="alerta error">Error al cargar: ${esc(e.message)}</div>`;
+  }
+}
+
+// ---------------------------------------------------------------------
+// Componentes
+// ---------------------------------------------------------------------
+function tarjeta(a) {
+  return `
+  <article class="item tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" tabindex="0">
+    <div class="item-meta">
+      <span class="tag tag-${a.tipo}">${TIPOS[a.tipo]}</span>
+      ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}
+      ${a.canal ? `<span class="tag tag-canal">${esc(a.canal)}</span>` : ''}
+      <span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span>
+    </div>
+    <h4>${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${esc(a.titulo)}</h4>
+    ${a.lugar ? `<div class="item-sub">${esc(a.lugar)}</div>` : ''}
+  </article>`;
+}
+
+function chip(a) {
+  return `<button class="chip tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" title="${esc(a.titulo)}">${a.hora ? `<b>${hora(a.hora)}</b> ` : ''}${esc(a.titulo)}</button>`;
+}
+
+function efeTag(e) {
+  return `<button class="efe-tag ambito-${e.ambito}" data-efe="${e.id}" title="${esc(e.descripcion || '')}">★ ${esc(e.titulo)}</button>`;
+}
+
+function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
+
+// ---------------------------------------------------------------------
+// INICIO: semana actual
+// ---------------------------------------------------------------------
+async function vistaInicio(v) {
+  const h = hoy();
+  const ini = lunes(h);
+  const fin = sumar(ini, 6);
+  const acts = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
+  cachear(acts);
+
+  const proximas = [];
+  for (let i = 0; i < 30; i++) {
+    const d = iso(sumar(h, i));
+    efemeridesDe(d).forEach((e) => proximas.push({ ...e, fecha: d, enDias: i }));
+  }
+  const dias = [...Array(7)].map((_, i) => iso(sumar(ini, i)));
+  const hISO = iso(h);
+  const n = (fn) => acts.filter(fn).length;
+  const efeSemana = dias.reduce((t, d) => t + efemeridesDe(d).length, 0);
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div>
+      <h1>Esta semana</h1>
+      <p class="sub">${fechaLarga(iso(ini))} al ${fechaLarga(iso(fin)).toLowerCase()}</p>
+    </div>
+    ${puedeEditar() ? '<button class="btn" data-nuevo="">+ Nueva actividad</button>' : ''}
+  </header>
+
+  <section class="stats">
+    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'actividad')}</span><span class="stat-t">Actividades</span></div>
+    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'contenido')}</span><span class="stat-t">Contenidos</span></div>
+    <div class="stat"><span class="stat-n">${n((a) => a.estado === 'realizada')}</span><span class="stat-t">Realizadas</span></div>
+    <div class="stat"><span class="stat-n">${efeSemana}</span><span class="stat-t">Efemérides</span></div>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel">
+      <h2>Agenda de la semana</h2>
+      ${dias.map((d) => {
+        const delDia = acts.filter((a) => a.fecha === d);
+        const efes = efemeridesDe(d);
+        return `
+        <div class="dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}">
+          <div class="dia-cab">
+            <span>${fechaLarga(d)}</span>
+            ${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}
+            ${puedeEditar() ? `<button class="btn-mini" data-nuevo="${d}" title="Agregar en este día">+</button>` : ''}
+          </div>
+          ${efes.length ? `<div class="efes">${efes.map(efeTag).join('')}</div>` : ''}
+          ${delDia.length ? delDia.map(tarjeta).join('') : '<div class="dia-vacio">Sin actividades</div>'}
+        </div>`;
+      }).join('')}
+    </section>
+
+    <section class="panel">
+      <h2>Próximas efemérides <small>(30 días)</small></h2>
+      ${proximas.length ? proximas.map((e) => `
+        <div class="efe-item" data-efe="${e.id}">
+          <div class="efe-fecha"><b>${parse(e.fecha).getDate()}</b><span>${MESES[parse(e.fecha).getMonth()].slice(0, 3)}</span></div>
+          <div>
+            <div class="efe-titulo">${esc(e.titulo)}</div>
+            <div class="item-sub">${e.enDias === 0 ? 'Hoy' : e.enDias === 1 ? 'Mañana' : `En ${e.enDias} días`} · ${AMBITOS[e.ambito]}</div>
+            ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}
+          </div>
+        </div>`).join('') : vacio('No hay efemérides en los próximos 30 días.')}
+    </section>
+  </div>`;
+}
+
+// ---------------------------------------------------------------------
+// CALENDARIO mensual
+// ---------------------------------------------------------------------
+async function vistaCalendario(v) {
+  const h = hoy();
+  if (!state.mes) state.mes = new Date(h.getFullYear(), h.getMonth(), 1);
+  const m = state.mes;
+  const ini = lunes(m);
+  const fin = sumar(lunes(new Date(m.getFullYear(), m.getMonth() + 1, 0)), 6);
+  const todas = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
+  cachear(todas);
+  const acts = state.filtroTipo ? todas.filter((a) => a.tipo === state.filtroTipo) : todas;
+
+  const celdas = [];
+  for (let d = new Date(ini); d <= fin; d = sumar(d, 1)) celdas.push(iso(d));
+  const hISO = iso(h);
+  const enMes = (d) => parse(d).getMonth() === m.getMonth();
+  if (!state.diaSel || !celdas.includes(state.diaSel)) {
+    state.diaSel = enMes(hISO) ? hISO : iso(m);
+  }
+  const delMes = acts.filter((a) => enMes(a.fecha));
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div class="cal-nav">
+      <button class="btn btn-sec" id="mes-ant" aria-label="Mes anterior">‹</button>
+      <h1>${cap(MESES[m.getMonth()])} ${m.getFullYear()}</h1>
+      <button class="btn btn-sec" id="mes-sig" aria-label="Mes siguiente">›</button>
+      <button class="btn btn-sec" id="mes-hoy">Hoy</button>
+    </div>
+    <div class="cab-acciones">
+      <select id="filtro-tipo" aria-label="Filtrar por tipo">
+        <option value="">Todo</option>${opciones(TIPOS, state.filtroTipo)}
+      </select>
+      ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">+ Nueva</button>` : ''}
+    </div>
+  </header>
+  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos en el mes</p>
+
+  <div class="cal-layout">
+    <div class="cal">
+      ${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}
+      ${celdas.map((d) => {
+        const delDia = acts.filter((a) => a.fecha === d);
+        const efes = efemeridesDe(d);
+        return `
+        <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
+          <div class="cal-num">${parse(d).getDate()}</div>
+          ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">★ ${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
+          <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
+          <div class="cal-puntos">${efes.length ? '<i class="punto efe"></i>' : ''}${delDia.map((a) => `<i class="punto tipo-${a.tipo}"></i>`).join('')}</div>
+        </div>`;
+      }).join('')}
+    </div>
+    <aside class="panel cal-detalle" id="cal-detalle"></aside>
+  </div>`;
+
+  const renderDetalle = () => {
+    const d = state.diaSel;
+    const delDia = acts.filter((a) => a.fecha === d);
+    const efes = efemeridesDe(d);
+    $('#cal-detalle').innerHTML = `
+      <h2>${fechaLarga(d)}</h2>
+      ${efes.map((e) => `
+        <div class="efe-item" data-efe="${e.id}">
+          <div><div class="efe-titulo">★ ${esc(e.titulo)}</div>
+          ${e.descripcion ? `<div class="item-sub">${esc(e.descripcion)}</div>` : ''}
+          ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}</div>
+        </div>`).join('')}
+      ${delDia.length ? delDia.map(tarjeta).join('') : vacio('Sin actividades este día.')}
+      ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar en este día</button>` : ''}`;
+  };
+  renderDetalle();
+
+  $('.cal').addEventListener('click', (e) => {
+    if (e.target.closest('[data-act]')) return;
+    const celda = e.target.closest('[data-dia]');
+    if (!celda) return;
+    state.diaSel = celda.dataset.dia;
+    $$('.cal-celda.sel').forEach((c) => c.classList.remove('sel'));
+    celda.classList.add('sel');
+    const btnNueva = $('.cab-acciones [data-nuevo]');
+    if (btnNueva) btnNueva.dataset.nuevo = state.diaSel;
+    renderDetalle();
+    if (window.innerWidth < 900) $('#cal-detalle').scrollIntoView({ behavior: 'smooth' });
+  });
+  const mover = (n) => { state.mes = new Date(m.getFullYear(), m.getMonth() + n, 1); state.diaSel = null; router(); };
+  $('#mes-ant').onclick = () => mover(-1);
+  $('#mes-sig').onclick = () => mover(1);
+  $('#mes-hoy').onclick = () => { state.mes = null; state.diaSel = null; router(); };
+  $('#filtro-tipo').onchange = (e) => { state.filtroTipo = e.target.value; router(); };
+}
+
+// ---------------------------------------------------------------------
+// HISTÓRICO: actividades anteriores
+// ---------------------------------------------------------------------
+async function vistaHistorico(v) {
+  const f = state.hist;
+  const hasta = f.hasta || iso(hoy());
+  const todas = await state.db.listarActividades({ desde: f.desde || undefined, hasta, orden: 'desc' });
+  cachear(todas);
+  const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div><h1>Actividades anteriores</h1><p class="sub">Registro de actividades y contenidos de la administración</p></div>
+    <div class="cab-acciones">
+      <button class="btn btn-sec" id="btn-csv">Exportar CSV</button>
+      ${puedeEditar() ? `<button class="btn" data-nuevo="${iso(hoy())}">+ Registrar actividad</button>` : ''}
+    </div>
+  </header>
+  <div class="filtros">
+    <input type="search" id="f-q" placeholder="Buscar por título, lugar o descripción…" value="${esc(f.q)}">
+    <select id="f-tipo"><option value="">Todos los tipos</option>${opciones(TIPOS, f.tipo)}</select>
+    <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <select id="f-estado"><option value="">Todos los estados</option>${opciones(ESTADOS, f.estado)}</select>
+    <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
+    <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
+  </div>
+  <div id="hist-res"></div>`;
+
+  const filtrar = () => {
+    const q = f.q.trim().toLowerCase();
+    return todas.filter((a) =>
+      (!f.tipo || a.tipo === f.tipo) &&
+      (!f.categoria || a.categoria === f.categoria) &&
+      (!f.estado || a.estado === f.estado) &&
+      (!q || [a.titulo, a.lugar, a.descripcion, a.responsable].some((x) => x && x.toLowerCase().includes(q))));
+  };
+
+  const pintar = () => {
+    const res = filtrar();
+    let mesActual = '';
+    $('#hist-res').innerHTML = `
+      <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
+      ${res.length ? `
+      <div class="tabla-wrap"><table class="tabla">
+        <thead><tr><th>Fecha</th><th>Tipo</th><th>Título</th><th>Categoría</th><th>Lugar / Canal</th><th>Estado</th><th></th></tr></thead>
+        <tbody>${res.map((a) => {
+          const d = parse(a.fecha);
+          const mesTxt = `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
+          const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="7">${mesTxt}</td></tr>` : '';
+          mesActual = mesTxt;
+          return `${sep}<tr data-act="${a.id}">
+            <td class="nowrap">${fechaCorta(a.fecha)}${a.hora ? ` <small>${hora(a.hora)}</small>` : ''}</td>
+            <td><span class="tag tag-${a.tipo}">${TIPOS[a.tipo]}</span></td>
+            <td><b>${esc(a.titulo)}</b></td>
+            <td>${esc(a.categoria || '')}</td>
+            <td>${esc(a.lugar || a.canal || '')}</td>
+            <td><span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span></td>
+            <td>${a.enlace ? `<a href="${esc(a.enlace)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ver</a>` : ''}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>` : vacio('No hay actividades con esos filtros.')}`;
+  };
+  pintar();
+
+  const enlazar = (id, campo, recargar = false) => {
+    $(id).addEventListener(recargar ? 'change' : 'input', (e) => {
+      f[campo] = e.target.value;
+      recargar ? router() : pintar();
+    });
+  };
+  enlazar('#f-q', 'q');
+  enlazar('#f-tipo', 'tipo');
+  enlazar('#f-categoria', 'categoria');
+  enlazar('#f-estado', 'estado');
+  enlazar('#f-desde', 'desde', true);
+  enlazar('#f-hasta', 'hasta', true);
+
+  $('#btn-csv').onclick = () => {
+    const cols = ['fecha', 'hora', 'tipo', 'titulo', 'categoria', 'canal', 'lugar', 'estado', 'responsable', 'enlace', 'descripcion'];
+    const celda = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+    const csv = [cols.join(';'), ...filtrar().map((a) => cols.map((c) => celda(a[c])).join(';'))].join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: `actividades_${iso(hoy())}.csv` });
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+}
+
+// ---------------------------------------------------------------------
+// EFEMÉRIDES
+// ---------------------------------------------------------------------
+async function vistaEfemerides(v) {
+  state.efemerides = await state.db.listarEfemerides();
+  const mes = state.efeMes;
+  const lista = mes ? state.efemerides.filter((e) => e.mes === mes) : state.efemerides;
+  const h = hoy();
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div><h1>Efemérides</h1><p class="sub">Fechas que se repiten cada año, con ideas de contenido</p></div>
+    ${puedeEditar() ? '<button class="btn" data-efe-nueva>+ Nueva efeméride</button>' : ''}
+  </header>
+  <div class="tabs">
+    ${MESES.map((n, i) => `<button class="tab ${mes === i + 1 ? 'activo' : ''}" data-mes="${i + 1}">${cap(n.slice(0, 3))}</button>`).join('')}
+    <button class="tab ${!mes ? 'activo' : ''}" data-mes="0">Todas</button>
+  </div>
+  <div class="efe-grid">
+    ${lista.length ? lista.map((e) => {
+      const esHoy = e.dia === h.getDate() && e.mes === h.getMonth() + 1;
+      return `
+      <article class="efe-card ${esHoy ? 'es-hoy' : ''}" data-efe="${e.id}" tabindex="0">
+        <div class="efe-fecha"><b>${e.dia}</b><span>${MESES[e.mes - 1].slice(0, 3)}</span></div>
+        <div class="efe-cuerpo">
+          <div class="efe-titulo">${esc(e.titulo)} ${esHoy ? '<span class="badge-hoy">Hoy</span>' : ''}</div>
+          <span class="tag ambito-${e.ambito}">${AMBITOS[e.ambito]}</span>
+          ${e.descripcion ? `<p>${esc(e.descripcion)}</p>` : ''}
+          ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}
+        </div>
+      </article>`;
+    }).join('') : vacio('No hay efemérides registradas para este mes.')}
+  </div>`;
+
+  $$('.tab').forEach((t) => t.addEventListener('click', () => { state.efeMes = Number(t.dataset.mes); router(); }));
+}
+
+// ---------------------------------------------------------------------
+// USUARIOS (solo admin)
+// ---------------------------------------------------------------------
+async function vistaUsuarios(v) {
+  const perfiles = await state.db.listarPerfiles();
+  const pendientes = perfiles.filter((p) => p.rol === 'pendiente').length;
+
+  v.innerHTML = `
+  <header class="vista-cab"><div><h1>Usuarios y permisos</h1><p class="sub">${perfiles.length} usuarios${pendientes ? ` · <b>${pendientes} pendiente${pendientes > 1 ? 's' : ''} de aprobación</b>` : ''}</p></div></header>
+  <div class="alerta info">
+    Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <i>Pendiente</i> y tú le asignas un rol.
+  </div>
+  <div class="roles-info">
+    <div><b>Administrador</b> Todo, más gestionar usuarios y permisos.</div>
+    <div><b>Editor</b> Ve todo. Crea, edita y elimina actividades, contenidos y efemérides.</div>
+    <div><b>Lector</b> Ve todo. No puede modificar.</div>
+    <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
+  </div>
+  <div class="tabla-wrap"><table class="tabla">
+    <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Registro</th><th></th></tr></thead>
+    <tbody>${perfiles.map((p) => {
+      const yo = p.id === state.perfil.id;
+      return `<tr class="${p.rol === 'pendiente' ? 'fila-pendiente' : ''}">
+        <td><b>${esc(p.nombre || '')}</b>${yo ? ' <small>(tú)</small>' : ''}</td>
+        <td>${esc(p.email)}</td>
+        <td><select data-rol="${p.id}" ${yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${opciones(ROLES, p.rol)}</select></td>
+        <td class="nowrap">${p.creado_en ? new Date(p.creado_en).toLocaleDateString('es-CL') : ''}</td>
+        <td>${yo ? '' : `<button class="btn-link peligro" data-quitar="${p.id}">Quitar acceso</button>`}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+
+  $$('[data-rol]').forEach((s) => s.addEventListener('change', async () => {
+    try {
+      await state.db.actualizarRol(s.dataset.rol, s.value);
+      toast('Rol actualizado.');
+      router();
+    } catch (e) { toast(e.message, 'error'); }
+  }));
+  $$('[data-quitar]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('¿Quitar el acceso a este usuario? Su perfil se eliminará de la plataforma.')) return;
+    try {
+      await state.db.eliminarPerfil(b.dataset.quitar);
+      toast('Acceso quitado.');
+      router();
+    } catch (e) { toast(e.message, 'error'); }
+  }));
+}
+
+// ---------------------------------------------------------------------
+// MODAL y formularios
+// ---------------------------------------------------------------------
+function cerrarModal() {
+  const m = $('#modal');
+  if (m.hidden) return;
+  m.hidden = true;
+  m.innerHTML = '';
+}
+
+function abrirModal({ titulo, cuerpo, soloLectura, onGuardar, onEliminar }) {
+  const m = $('#modal');
+  m.innerHTML = `
+  <div class="modal-caja" role="dialog" aria-modal="true" aria-label="${esc(titulo)}">
+    <header><h3>${esc(titulo)}</h3><button class="cerrar" aria-label="Cerrar">×</button></header>
+    <form id="modal-form" class="form">
+      ${cuerpo}
+      <footer>
+        ${onEliminar && !soloLectura ? '<button type="button" class="btn btn-peligro" data-eliminar>Eliminar</button>' : ''}
+        <span class="sp"></span>
+        <button type="button" class="btn btn-sec" data-cerrar>${soloLectura ? 'Cerrar' : 'Cancelar'}</button>
+        ${soloLectura ? '' : '<button type="submit" class="btn">Guardar</button>'}
+      </footer>
+    </form>
+  </div>`;
+  m.hidden = false;
+  const form = $('#modal-form');
+  if (soloLectura) $$('input, select, textarea', form).forEach((x) => { x.disabled = true; });
+  m.onclick = (e) => { if (e.target === m || e.target.closest('.cerrar, [data-cerrar]')) cerrarModal(); };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true;
+    try {
+      await onGuardar(Object.fromEntries(new FormData(form)));
+      cerrarModal();
+      toast('Guardado.');
+      router();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+  form.querySelector('[data-eliminar]')?.addEventListener('click', async () => {
+    if (!confirm('¿Eliminar definitivamente?')) return;
+    try {
+      await onEliminar();
+      cerrarModal();
+      toast('Eliminado.');
+      router();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  if (!soloLectura) form.querySelector('input, select, textarea')?.focus();
+}
+
+const limpiar = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' && v.trim() === '' ? null : (typeof v === 'string' ? v.trim() : v)]));
+
+function abrirActividad(a, fechaInicial) {
+  const nuevo = !a;
+  a = a || { tipo: 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
+  const lectura = !puedeEditar();
+  abrirModal({
+    titulo: nuevo ? 'Nueva actividad o contenido' : (lectura ? a.titulo : 'Editar'),
+    soloLectura: lectura,
+    cuerpo: `
+      <label>Título *<input name="titulo" required value="${esc(a.titulo)}"></label>
+      <div class="fila">
+        <label>Tipo<select name="tipo">${opciones(TIPOS, a.tipo)}</select></label>
+        <label>Estado<select name="estado">${opciones(ESTADOS, a.estado)}</select></label>
+      </div>
+      <div class="fila">
+        <label>Fecha *<input type="date" name="fecha" required value="${esc(a.fecha)}"></label>
+        <label>Hora<input type="time" name="hora" value="${hora(a.hora)}"></label>
+      </div>
+      <div class="fila">
+        <label>Categoría<input name="categoria" list="lista-cat" value="${esc(a.categoria)}"></label>
+        <label>Canal / red<input name="canal" list="lista-canal" value="${esc(a.canal)}" placeholder="Para contenidos"></label>
+      </div>
+      <datalist id="lista-cat">${CONFIG.CATEGORIAS.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <datalist id="lista-canal">${CONFIG.CANALES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      <div class="fila">
+        <label>Lugar<input name="lugar" value="${esc(a.lugar)}"></label>
+        <label>Responsable<input name="responsable" value="${esc(a.responsable)}"></label>
+      </div>
+      <label>Descripción<textarea name="descripcion" rows="4">${esc(a.descripcion)}</textarea></label>
+      <label>Enlace (fotos, publicación, nota)<input type="url" name="enlace" value="${esc(a.enlace)}" placeholder="https://"></label>
+      ${lectura && a.enlace ? `<a href="${esc(a.enlace)}" target="_blank" rel="noopener">Abrir enlace</a>` : ''}`,
+    onGuardar: (datos) => state.db.guardarActividad({ ...(nuevo ? {} : { id: a.id }), ...limpiar(datos) }),
+    onEliminar: nuevo ? null : () => state.db.eliminarActividad(a.id),
+  });
+}
+
+function abrirEfemeride(e) {
+  const nuevo = !e;
+  e = e || { dia: new Date().getDate(), mes: state.efeMes || new Date().getMonth() + 1, ambito: 'local' };
+  const lectura = !puedeEditar();
+  const mesesOpc = Object.fromEntries(MESES.map((n, i) => [String(i + 1), cap(n)]));
+  abrirModal({
+    titulo: nuevo ? 'Nueva efeméride' : (lectura ? e.titulo : 'Editar efeméride'),
+    soloLectura: lectura,
+    cuerpo: `
+      <label>Título *<input name="titulo" required value="${esc(e.titulo)}"></label>
+      <div class="fila">
+        <label>Día *<input type="number" name="dia" min="1" max="31" required value="${e.dia}"></label>
+        <label>Mes *<select name="mes">${opciones(mesesOpc, String(e.mes))}</select></label>
+        <label>Ámbito<select name="ambito">${opciones(AMBITOS, e.ambito)}</select></label>
+      </div>
+      <label>Descripción<textarea name="descripcion" rows="3">${esc(e.descripcion)}</textarea></label>
+      <label>Idea de contenido<textarea name="idea_contenido" rows="3" placeholder="¿Qué publicar o hacer este día?">${esc(e.idea_contenido)}</textarea></label>`,
+    onGuardar: async (datos) => {
+      const d = limpiar(datos);
+      d.dia = Number(d.dia);
+      d.mes = Number(d.mes);
+      await state.db.guardarEfemeride({ ...(nuevo ? {} : { id: e.id }), ...d });
+      state.efemerides = await state.db.listarEfemerides();
+    },
+    onEliminar: nuevo ? null : async () => {
+      await state.db.eliminarEfemeride(e.id);
+      state.efemerides = await state.db.listarEfemerides();
+    },
+  });
+}
+
+iniciar();
