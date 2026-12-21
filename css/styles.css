@@ -124,7 +124,7 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
 
 /* ---------- Stats ---------- */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.2rem; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; margin-bottom: 1.2rem; }
 .stat { background: var(--blanco); border: 1px solid var(--borde); border-top: 4px solid var(--celeste); border-radius: var(--radio); padding: 1rem 1.1rem; box-shadow: var(--sombra); display: flex; flex-direction: column; }
 .stat-n { font-size: 1.9rem; font-weight: 800; color: var(--azul); line-height: 1; }
 .stat-t { color: var(--texto-2); font-size: .85rem; margin-top: .3rem; }
@@ -418,3 +418,39 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 /* Carpeta de Drive en la lista de contenidos */
 .carpeta-drive { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--azul-claro); color: var(--azul); text-decoration: none; font-size: 0.85em; white-space: nowrap; }
 .carpeta-drive:hover { background: var(--celeste); color: #fff; }
+
+/* Pantalla de inicio: selector de período y métricas de redes */
+.tabs-periodo { margin-bottom: 0; }
+.metricas { margin-bottom: 1.2rem; }
+.met-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem 1rem; margin-bottom: .6rem; }
+.met-cab h2 { margin: 0; }
+.met-cab .btn-link { margin-left: auto; }
+.met-redes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.met-red { border: 1px solid var(--borde); border-radius: 10px; padding: .8rem 1rem; border-top: 4px solid var(--azul); }
+.met-red h3, .met-top h3 { margin: 0 0 .6rem; font-size: 1rem; }
+.met-red h3 small { font-weight: 400; color: #6b7684; margin-left: .4rem; }
+.met-fb { border-top-color: #1877f2; }
+.met-ig { border-top-color: #e1306c; }
+.met-totales { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.met-num { font-size: 1.6rem; font-weight: 700; color: var(--azul-osc); line-height: 1.1; }
+.met-tit { font-size: .85rem; color: #6b7684; margin-bottom: .3rem; }
+.met-comp { font-size: .8rem; color: #4a5361; display: grid; gap: .1rem; }
+.var { font-weight: 600; white-space: nowrap; }
+.var-sube { color: #1f8a4c; }
+.var-baja { color: var(--coral-osc); }
+.var-neutra { color: #8a93a0; font-weight: 400; }
+.met-tops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+@media (max-width: 900px) { .met-tops, .met-totales { grid-template-columns: minmax(0, 1fr); } }
+.met-top { border: 1px solid var(--borde); border-radius: 10px; padding: .8rem 1rem; border-top: 4px solid var(--azul); }
+.met-top ol { list-style: none; margin: 0; padding: 0; counter-reset: top; }
+.met-top li { counter-increment: top; border-top: 1px solid var(--borde); }
+.met-top li:first-child { border-top: 0; }
+.met-pub { display: grid; grid-template-columns: 1.4rem 44px minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .45rem 0; color: inherit; text-decoration: none; }
+.met-pub::before { content: counter(top); font-weight: 700; color: var(--azul); text-align: center; }
+.met-pub:hover .met-pub-texto { color: var(--azul); text-decoration: underline; }
+.met-pub img, .met-sinimg { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--azul-claro); display: block; }
+.met-pub-txt { display: grid; min-width: 0; }
+.met-pub-texto { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.met-pub-num { text-align: right; display: grid; line-height: 1.1; }
+.met-pub-num small { font-size: .7rem; color: #6b7684; }
+.met-nota { margin-top: .8rem; }

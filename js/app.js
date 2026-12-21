@@ -61,6 +61,7 @@ const state = {
     actividad: { q: '', categoria: '', estado: '', desde: '', hasta: '' },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '' },
   },
+  inicioPeriodo: 'semana', // 'semana' o 'mes' en la pantalla de inicio
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
   turnosNombre: new Map(), // nombre libre de los turnos 'otro' (personas fuera de la lista)
@@ -391,10 +392,111 @@ function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
 // ---------------------------------------------------------------------
 // INICIO: semana actual
 // ---------------------------------------------------------------------
-async function vistaInicio(v) {
-  const h = hoy();
+// ---------------------------------------------------------------------
+// MÉTRICAS de redes (Facebook e Instagram, vía Windsor.ai)
+// ---------------------------------------------------------------------
+const nf = (x) => Number(x || 0).toLocaleString('es-CL');
+const fechaRango = (r) => `${parse(r.desde).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${parse(r.hasta).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+
+// Variación porcentual con flecha y color.
+function variacion(actual, antes) {
+  if (!antes) return '<span class="var var-neutra">sin datos</span>';
+  const p = ((actual - antes) / antes) * 100;
+  const clase = p > 0.5 ? 'var-sube' : p < -0.5 ? 'var-baja' : 'var-neutra';
+  const flecha = p > 0.5 ? '▲' : p < -0.5 ? '▼' : '=';
+  return `<span class="var ${clase}">${flecha} ${Math.abs(p).toLocaleString('es-CL', { maximumFractionDigits: 1 })}%</span>`;
+}
+
+function tarjetaRed(nombre, clase, d, rangos) {
+  const t = d.totales;
+  const fila = (campo, titulo) => `
+    <div class="met-total">
+      <div class="met-num">${nf(t.actual[campo])}</div>
+      <div class="met-tit">${titulo}</div>
+      <div class="met-comp">
+        <div title="${esc(fechaRango(rangos.mes_anterior))}: ${nf(t.mes_anterior[campo])}">vs mes anterior ${variacion(t.actual[campo], t.mes_anterior[campo])}</div>
+        <div title="${esc(fechaRango(rangos.anio_anterior))}: ${nf(t.anio_anterior[campo])}">vs año anterior ${variacion(t.actual[campo], t.anio_anterior[campo])}</div>
+      </div>
+    </div>`;
+  return `
+    <div class="met-red ${clase}">
+      <h3>${nombre} <small>${nf(d.publicaciones)} publicaciones</small></h3>
+      <div class="met-totales">${fila('vistas', 'Visualizaciones')}${fila('interacciones', 'Interacciones')}</div>
+    </div>`;
+}
+
+function listaTop(titulo, lista, campo, clase) {
+  const unidad = campo === 'vistas' ? 'visualizaciones' : 'interacciones';
+  return `
+    <div class="met-top ${clase}">
+      <h3>${titulo}</h3>
+      ${lista.length ? `<ol>${lista.map((p) => `
+        <li>
+          <a href="${esc(p.url)}" target="_blank" rel="noopener" class="met-pub">
+            ${p.imagen ? `<img src="${esc(p.imagen)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : '<span class="met-sinimg"></span>'}
+            <span class="met-pub-txt">
+              <span class="met-pub-texto">${esc(p.texto || '(sin texto)')}</span>
+              <span class="item-sub">${p.fecha ? fechaCorta(p.fecha.slice(0, 10)) : ''} · ${esc(p.tipo)}</span>
+            </span>
+            <span class="met-pub-num"><b>${nf(p[campo])}</b><small>${unidad}</small></span>
+          </a>
+        </li>`).join('')}</ol>` : vacio('Sin publicaciones en este período.')}
+    </div>`;
+}
+
+async function pintarMetricas(cont, p, refrescar = false) {
+  if (!cont) return;
+  const hasta = iso(p.fin < hoy() ? p.fin : hoy());
+  const desde = iso(p.ini);
+  const titulo = `<h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>`;
+  try {
+    const m = await state.db.metricas({ desde, hasta, refrescar });
+    if (!cont.isConnected) return;
+    const r = m.rangos;
+    cont.innerHTML = `
+      <div class="met-cab">
+        ${titulo}
+        <span class="item-sub">${esc(fechaRango(r.actual))} · comparado con ${esc(fechaRango(r.mes_anterior))} y ${esc(fechaRango(r.anio_anterior))}</span>
+        <button class="btn-link" id="met-refrescar" title="Volver a consultar Windsor.ai">Actualizar</button>
+      </div>
+      ${m.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
+      <div class="met-redes">
+        ${tarjetaRed('Facebook', 'met-fb', m.facebook, r)}
+        ${tarjetaRed('Instagram', 'met-ig', m.instagram, r)}
+      </div>
+      <div class="met-tops">
+        ${listaTop('TOP 5 interacciones · Facebook', m.facebook.top_interacciones, 'interacciones', 'met-fb')}
+        ${listaTop('TOP 5 interacciones · Instagram', m.instagram.top_interacciones, 'interacciones', 'met-ig')}
+        ${listaTop('TOP 5 visualizaciones · Facebook', m.facebook.top_vistas, 'vistas', 'met-fb')}
+        ${listaTop('TOP 5 visualizaciones · Instagram', m.instagram.top_vistas, 'vistas', 'met-ig')}
+      </div>
+      <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). Los TOP consideran las publicaciones hechas en el período. Visualizaciones de Facebook = impresiones de la página. Datos del día de hoy pueden estar incompletos. Consultado ${new Date(m.actualizado).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}.</p>`;
+    $('#met-refrescar', cont).onclick = () => {
+      cont.innerHTML = `${titulo}<div class="cargando">Consultando Windsor.ai…</div>`;
+      pintarMetricas(cont, p, true);
+    };
+  } catch (e) {
+    if (!cont.isConnected) return;
+    cont.innerHTML = `${titulo}<div class="alerta">No se pudieron cargar las métricas: ${esc(e.message)}</div>`;
+  }
+}
+
+// Periodo de la pantalla de inicio: semana (lunes a domingo) o mes calendario.
+function periodoInicio(tipo, h = hoy()) {
+  if (tipo === 'mes') {
+    const ini = new Date(h.getFullYear(), h.getMonth(), 1);
+    const fin = new Date(h.getFullYear(), h.getMonth() + 1, 0);
+    return { tipo, ini, fin, titulo: 'Este mes', sub: `${cap(MESES[h.getMonth()])} ${h.getFullYear()}` };
+  }
   const ini = lunes(h);
   const fin = sumar(ini, 6);
+  return { tipo: 'semana', ini, fin, titulo: 'Esta semana', sub: `${fechaLarga(iso(ini))} al ${fechaLarga(iso(fin)).toLowerCase()}` };
+}
+
+async function vistaInicio(v) {
+  const h = hoy();
+  const p = periodoInicio(state.inicioPeriodo);
+  const { ini, fin } = p;
   const acts = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
   cachear(acts);
   await Promise.all([cargarTurnos(iso(ini), iso(fin)), cargarFeriadosLegales(iso(ini), iso(fin))]);
@@ -404,31 +506,49 @@ async function vistaInicio(v) {
     const d = iso(sumar(h, i));
     efemeridesDe(d).forEach((e) => proximas.push({ ...e, fecha: d, enDias: i }));
   }
-  const dias = [...Array(7)].map((_, i) => iso(sumar(ini, i)));
+  const nDias = diasEntre(iso(ini), iso(fin));
+  const todosDias = [...Array(nDias)].map((_, i) => iso(sumar(ini, i)));
+  // En el mes solo se listan los días con algo (actividades, efemérides o feriados) y el día de hoy.
   const hISO = iso(h);
+  const dias = p.tipo === 'mes'
+    ? todosDias.filter((d) => d === hISO || acts.some((a) => a.fecha === d) || efemeridesDe(d).length || feriadoDe(d))
+    : todosDias;
   const n = (fn) => acts.filter(fn).length;
-  const efeSemana = dias.reduce((t, d) => t + efemeridesDe(d).length, 0);
+  const efePeriodo = todosDias.reduce((t, d) => t + efemeridesDe(d).length, 0);
+  const etiqueta = p.tipo === 'mes' ? 'del mes' : 'de la semana';
 
   v.innerHTML = `
   <header class="vista-cab">
     <div>
-      <h1>Esta semana</h1>
-      <p class="sub">${fechaLarga(iso(ini))} al ${fechaLarga(iso(fin)).toLowerCase()}</p>
+      <h1>${p.titulo}</h1>
+      <p class="sub">${p.sub}</p>
     </div>
-    ${puedeEditar() ? '<button class="btn" data-nuevo="">+ Nueva actividad</button>' : ''}
+    <div class="cab-acciones">
+      <div class="tabs tabs-periodo">
+        <button class="tab ${p.tipo === 'semana' ? 'activo' : ''}" data-periodo="semana">Esta semana</button>
+        <button class="tab ${p.tipo === 'mes' ? 'activo' : ''}" data-periodo="mes">Este mes</button>
+      </div>
+      ${puedeEditar() ? '<button class="btn" data-nuevo="">+ Nueva actividad</button>' : ''}
+    </div>
   </header>
 
   <section class="stats">
     <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'actividad')}</span><span class="stat-t">Actividades</span></div>
     <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'contenido')}</span><span class="stat-t">Contenidos</span></div>
+    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'contenido' && a.estado === 'publicada')}</span><span class="stat-t">Publicados</span></div>
     <div class="stat"><span class="stat-n">${n((a) => a.estado === 'realizada')}</span><span class="stat-t">Realizadas</span></div>
-    <div class="stat"><span class="stat-n">${efeSemana}</span><span class="stat-t">Efemérides</span></div>
+    <div class="stat"><span class="stat-n">${efePeriodo}</span><span class="stat-t">Efemérides</span></div>
+  </section>
+
+  <section class="panel metricas" id="metricas">
+    <h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>
+    <div class="cargando">Cargando métricas de Facebook e Instagram…</div>
   </section>
 
   <div class="grid-2">
     <section class="panel">
-      <h2>Agenda de la semana</h2>
-      ${dias.map((d) => {
+      <h2>Agenda ${etiqueta}</h2>
+      ${dias.length ? dias.map((d) => {
         const delDia = acts.filter((a) => a.fecha === d);
         const efes = efemeridesDe(d);
         return `
@@ -444,7 +564,7 @@ async function vistaInicio(v) {
           ${efes.length ? `<div class="efes">${efes.map(efeTag).join('')}</div>` : ''}
           ${delDia.length ? delDia.map(tarjeta).join('') : '<div class="dia-vacio">Sin actividades</div>'}
         </div>`;
-      }).join('')}
+      }).join('') : vacio('No hay actividades este mes.')}
     </section>
 
     <section class="panel">
@@ -460,6 +580,12 @@ async function vistaInicio(v) {
         </div>`).join('') : vacio('No hay efemérides en los próximos 30 días.')}
     </section>
   </div>`;
+
+  $$('[data-periodo]', v).forEach((b) => b.addEventListener('click', () => {
+    state.inicioPeriodo = b.dataset.periodo;
+    router();
+  }));
+  pintarMetricas($('#metricas', v), p);
 }
 
 // ---------------------------------------------------------------------

@@ -8,7 +8,7 @@ Plataforma web para el equipo de comunicaciones: efemérides, contenidos de la s
 
 | Sección | Qué hace |
 |---|---|
-| Inicio | Agenda de la semana actual (lunes a domingo), contadores y próximas efemérides (30 días). |
+| Inicio | Selector Esta semana / Este mes: agenda, contadores, próximas efemérides (30 días) y métricas de Facebook e Instagram vía Windsor.ai (totales comparados con el mes y el año anterior, TOP 5 de interacciones y visualizaciones). Configuración: docs/configurar-metricas.md. |
 | Calendario | Vista mensual con actividades, contenidos y efemérides. Clic en un día para ver el detalle. |
 | Actividades | Actividades registradas, con búsqueda, filtros (categoría, estado, fechas) y exportación a CSV (Excel). |
 | Contenidos | Publicaciones con sus enlaces por red y la carpeta de Drive del material; filtros por red, categoría, estado y fechas; CSV. |
