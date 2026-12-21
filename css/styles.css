@@ -294,6 +294,7 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .turno-azul     { --t-fondo: #dbe8ff; --t-borde: #2563eb; --t-texto: #1e3a8a; }
 .turno-amarillo { --t-fondo: #fff3b0; --t-borde: #eab308; --t-texto: #713f12; }
 .turno-verde    { --t-fondo: #d6f5e0; --t-borde: #16a34a; --t-texto: #14532d; }
+.turno-gris     { --t-fondo: #e9ecf1; --t-borde: #7b8494; --t-texto: #374151; }
 .turno-tag {
   display: inline-block; font-size: .72rem; font-weight: 600; border-radius: 99px; padding: .05rem .55rem;
   background: var(--t-fondo); color: var(--t-texto); border: 1px solid var(--t-borde); white-space: nowrap;
@@ -302,7 +303,7 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
   font-size: .7rem; font-weight: 700; border-radius: 4px; padding: 0 .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: var(--t-fondo); color: var(--t-texto); border-left: 3px solid var(--t-borde);
 }
-.punto.turno-azul, .punto.turno-amarillo, .punto.turno-verde { background: var(--t-borde); }
+.punto.turno-azul, .punto.turno-amarillo, .punto.turno-verde, .punto.turno-gris { background: var(--t-borde); }
 .turno-dia {
   display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap;
   border-radius: 8px; padding: .55rem .7rem; margin-bottom: .8rem;
@@ -310,7 +311,7 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 }
 .turno-dia-et { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
 .turno-select { font: inherit; font-size: .78rem; padding: .1rem .2rem; border-radius: 6px; border: 1px solid var(--borde); background: #fff; max-width: 100%; }
-.turno-select.turno-azul, .turno-select.turno-amarillo, .turno-select.turno-verde { background: var(--t-fondo); border-color: var(--t-borde); color: var(--t-texto); font-weight: 600; }
+.turno-select.turno-azul, .turno-select.turno-amarillo, .turno-select.turno-verde, .turno-select.turno-gris { background: var(--t-fondo); border-color: var(--t-borde); color: var(--t-texto); font-weight: 600; }
 .turno-select-grande { font-size: .9rem; padding: .3rem .5rem; }
 .turno-leyenda { display: flex; flex-wrap: wrap; gap: .5rem; margin: .4rem 0 1rem; }
 .turno-leyenda .turno-tag { font-size: .85rem; padding: .2rem .8rem; }
