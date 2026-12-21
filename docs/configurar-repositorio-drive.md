@@ -9,7 +9,7 @@ Repositorio MM/
 │                              ├── Video bruto (horizontal)/
 │                              ├── Audios declaraciones/
 │                              ├── Fotos prensa/
-│                              └── Comunicado.pdf, copy.txt
+│                              └── Comunicado.pdf, Copy.docx
 └── Municipalidad de Linares/ 2027/01-Enero/...
 ```
 
