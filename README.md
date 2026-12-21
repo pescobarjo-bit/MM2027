@@ -10,7 +10,8 @@ Plataforma web para el equipo de comunicaciones: efemérides, contenidos de la s
 |---|---|
 | Inicio | Agenda de la semana actual (lunes a domingo), contadores y próximas efemérides (30 días). |
 | Calendario | Vista mensual con actividades, contenidos y efemérides. Clic en un día para ver el detalle. |
-| Actividades anteriores | Histórico con búsqueda, filtros (tipo, categoría, estado, fechas) y exportación a CSV (Excel). |
+| Actividades | Actividades registradas, con búsqueda, filtros (categoría, estado, fechas) y exportación a CSV (Excel). |
+| Contenidos | Publicaciones con sus enlaces por red y la carpeta de Drive del material; filtros por red, categoría, estado y fechas; CSV. |
 | Efemérides | Fechas anuales por mes, con descripción e idea de contenido. |
 | Usuarios y permisos | Solo administradores: aprobar solicitudes y asignar roles. |
 

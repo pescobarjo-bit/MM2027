@@ -57,7 +57,10 @@ const state = {
   diaSel: null,
   filtroTipo: '',
   repo: { destino: 'redes', q: '' },
-  hist: { q: '', tipo: '', categoria: '', estado: '', desde: '', hasta: '' },
+  hist: {
+    actividad: { q: '', categoria: '', estado: '', desde: '', hasta: '' },
+    contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '' },
+  },
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
   turnosNombre: new Map(), // nombre libre de los turnos 'otro' (personas fuera de la lista)
@@ -228,7 +231,8 @@ function renderShell() {
     ['inicio', 'Inicio'],
     ['calendario', 'Calendario'],
     ['turnos', 'Turnos'],
-    ['historico', 'Actividades anteriores'],
+    ['actividades', 'Actividades'],
+    ['contenidos', 'Contenidos'],
     ['efemerides', 'Efemérides'],
     ['repositorio', 'Repositorio'],
     ['redes', 'Redes'],
@@ -275,7 +279,7 @@ function renderShell() {
     const act = e.target.closest('[data-act]');
     if (act) return abrirActividad(state.cache.get(act.dataset.act));
     const nuevo = e.target.closest('[data-nuevo]');
-    if (nuevo) return abrirActividad(null, nuevo.dataset.nuevo || iso(hoy()));
+    if (nuevo) return abrirActividad(null, nuevo.dataset.nuevo || iso(hoy()), nuevo.dataset.tipo);
     const efe = e.target.closest('[data-efe]');
     if (efe) return abrirEfemeride(state.efemerides.find((x) => x.id === efe.dataset.efe));
     if (e.target.closest('[data-efe-nueva]')) return abrirEfemeride(null);
@@ -289,11 +293,13 @@ async function router() {
   let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   const vistas = {
-    inicio: vistaInicio, calendario: vistaCalendario, historico: vistaHistorico,
+    inicio: vistaInicio, calendario: vistaCalendario,
+    actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
+    historico: (v) => vistaHistorico(v, 'actividad'),
     efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, repositorio: vistaRepositorio,
   };
   const fn = vistas[ruta] || vistaInicio;
-  $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === ruta));
+  $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === (ruta === 'historico' ? 'actividades' : ruta)));
   vista.innerHTML = '<div class="cargando">Cargando…</div>';
   try {
     await fn(vista);
@@ -683,24 +689,39 @@ async function vistaTurnos(v) {
 // ---------------------------------------------------------------------
 // HISTÓRICO: actividades anteriores
 // ---------------------------------------------------------------------
-async function vistaHistorico(v) {
-  const f = state.hist;
+async function vistaHistorico(v, tipo = 'actividad') {
+  const esCont = tipo === 'contenido';
+  const f = state.hist[tipo];
   const hasta = f.hasta || iso(hoy());
-  const todas = await state.db.listarActividades({ desde: f.desde || undefined, hasta, orden: 'desc' });
+  const [todasTipos, materiales] = await Promise.all([
+    state.db.listarActividades({ desde: f.desde || undefined, hasta, orden: 'desc' }),
+    esCont ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
+  ]);
+  const todas = todasTipos.filter((a) => a.tipo === tipo);
   cachear(todas);
   const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
+  // Carpetas de Drive de cada contenido (una por destino, sin repetir).
+  const carpetas = new Map();
+  for (const m of materiales) {
+    if (!m.carpeta_url) continue;
+    const l = carpetas.get(m.actividad_id) || [];
+    if (!l.some((x) => x.url === m.carpeta_url)) l.push({ url: m.carpeta_url, destino: m.destino });
+    carpetas.set(m.actividad_id, l);
+  }
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>Actividades anteriores</h1><p class="sub">Registro de actividades y contenidos de la administración</p></div>
+    <div><h1>${esCont ? 'Contenidos' : 'Actividades'}</h1><p class="sub">${esCont
+      ? 'Publicaciones de las redes del Alcalde, con sus enlaces y su material en Drive'
+      : 'Registro de actividades de la administración'}</p></div>
     <div class="cab-acciones">
       <button class="btn btn-sec" id="btn-csv">Exportar CSV</button>
-      ${puedeEditar() ? `<button class="btn" data-nuevo="${iso(hoy())}">+ Registrar actividad</button>` : ''}
+      ${puedeEditar() ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
     </div>
   </header>
   <div class="filtros">
-    <input type="search" id="f-q" placeholder="Buscar por título, lugar o descripción…" value="${esc(f.q)}">
-    <select id="f-tipo"><option value="">Todos los tipos</option>${opciones(TIPOS, f.tipo)}</select>
+    <input type="search" id="f-q" placeholder="Buscar por título, ${esCont ? 'responsable' : 'lugar'} o descripción…" value="${esc(f.q)}">
+    ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(ESTADOS, f.estado)}</select>
     <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
@@ -711,11 +732,29 @@ async function vistaHistorico(v) {
   const filtrar = () => {
     const q = f.q.trim().toLowerCase();
     return todas.filter((a) =>
-      (!f.tipo || a.tipo === f.tipo) &&
       (!f.categoria || a.categoria === f.categoria) &&
       (!f.estado || a.estado === f.estado) &&
+      (!esCont || !f.canal || canalesDe(a).includes(f.canal)) &&
       (!q || [a.titulo, a.lugar, a.descripcion, a.responsable].some((x) => x && x.toLowerCase().includes(q))));
   };
+
+  const enlaces = (a) => enlacesDe(a).map((e) =>
+    `<a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(e.red)}</a>`).join(' · ');
+  const drive = (a) => (carpetas.get(a.id) || []).map((c) =>
+    `<a class="carpeta-drive" href="${esc(c.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir carpeta en Drive: ${esc(DESTINOS[c.destino] || '')}">📁 ${esc({ redes: 'Redes', prensa: 'Prensa', municipalidad: 'Municipalidad' }[c.destino] || 'Carpeta')}</a>`).join(' ');
+  const fechaTd = (a) => `<td class="nowrap">${fechaCorta(a.fecha)}${a.hora ? ` <small>${hora(a.hora)}</small>` : ''}</td>`;
+  const estadoTd = (a) => `<td><span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span></td>`;
+
+  const cab = esCont
+    ? '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Red</th><th>Responsable</th><th>Estado</th><th>Publicaciones</th><th>Drive</th>'
+    : '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Lugar</th><th>Responsable</th><th>Estado</th>';
+  const ncol = esCont ? 8 : 6;
+  const fila = (a) => esCont
+    ? `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
+       <td>${esc(canalesDe(a).join(', '))}</td><td>${esc(a.responsable || '')}</td>${estadoTd(a)}
+       <td class="nowrap">${enlaces(a)}</td><td class="nowrap">${drive(a)}</td>`
+    : `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
+       <td>${esc(a.lugar || '')}</td><td>${esc(a.responsable || '')}</td>${estadoTd(a)}`;
 
   const pintar = () => {
     const res = filtrar();
@@ -724,46 +763,40 @@ async function vistaHistorico(v) {
       <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
       ${res.length ? `
       <div class="tabla-wrap"><table class="tabla">
-        <thead><tr><th>Fecha</th><th>Tipo</th><th>Título</th><th>Categoría</th><th>Lugar / Canal</th><th>Estado</th><th></th></tr></thead>
+        <thead><tr>${cab}</tr></thead>
         <tbody>${res.map((a) => {
           const d = parse(a.fecha);
           const mesTxt = `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
-          const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="7">${mesTxt}</td></tr>` : '';
+          const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="${ncol}">${mesTxt}</td></tr>` : '';
           mesActual = mesTxt;
-          return `${sep}<tr data-act="${a.id}">
-            <td class="nowrap">${fechaCorta(a.fecha)}${a.hora ? ` <small>${hora(a.hora)}</small>` : ''}</td>
-            <td><span class="tag tag-${a.tipo}">${TIPOS[a.tipo]}</span></td>
-            <td><b>${esc(a.titulo)}</b></td>
-            <td>${esc(a.categoria || '')}</td>
-            <td>${esc(a.lugar || a.canal || '')}</td>
-            <td><span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span></td>
-            <td class="nowrap">${enlacesDe(a).map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(e.red)}</a>`).join(' · ')}</td>
-          </tr>`;
+          return `${sep}<tr data-act="${a.id}">${fila(a)}</tr>`;
         }).join('')}</tbody>
-      </table></div>` : vacio('No hay actividades con esos filtros.')}`;
+      </table></div>` : vacio(`No hay ${esCont ? 'contenidos' : 'actividades'} con esos filtros.`)}`;
   };
   pintar();
 
   const enlazar = (id, campo, recargar = false) => {
-    $(id).addEventListener(recargar ? 'change' : 'input', (e) => {
+    $(id)?.addEventListener(recargar ? 'change' : 'input', (e) => {
       f[campo] = e.target.value;
       recargar ? router() : pintar();
     });
   };
   enlazar('#f-q', 'q');
-  enlazar('#f-tipo', 'tipo');
+  enlazar('#f-canal', 'canal');
   enlazar('#f-categoria', 'categoria');
   enlazar('#f-estado', 'estado');
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
 
   $('#btn-csv').onclick = () => {
-    const cols = ['fecha', 'hora', 'tipo', 'titulo', 'categoria', 'canal', 'lugar', 'estado', 'responsable',
-      ...CONFIG.ENLACES.map((e) => e.campo), 'enlace', 'descripcion'];
+    const cols = esCont
+      ? ['fecha', 'hora', 'titulo', 'categoria', 'canal', 'estado', 'responsable', ...CONFIG.ENLACES.map((e) => e.campo), 'carpeta_drive', 'descripcion']
+      : ['fecha', 'hora', 'titulo', 'categoria', 'lugar', 'estado', 'responsable', 'enlace', 'descripcion'];
     const celda = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
-    const csv = [cols.join(';'), ...filtrar().map((a) => cols.map((c) => celda(a[c])).join(';'))].join('\r\n');
+    const valor = (a, c) => (c === 'carpeta_drive' ? (carpetas.get(a.id) || []).map((x) => x.url).join(' ') : a[c]);
+    const csv = [cols.join(';'), ...filtrar().map((a) => cols.map((c) => celda(valor(a, c))).join(';'))].join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `actividades_${iso(hoy())}.csv` });
+    const link = Object.assign(document.createElement('a'), { href: url, download: `${esCont ? 'contenidos' : 'actividades'}_${iso(hoy())}.csv` });
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -930,9 +963,9 @@ function abrirModal({ titulo, cuerpo, soloLectura, onGuardar, onEliminar }) {
 
 const limpiar = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' && v.trim() === '' ? null : (typeof v === 'string' ? v.trim() : v)]));
 
-function abrirActividad(a, fechaInicial) {
+function abrirActividad(a, fechaInicial, tipoInicial) {
   const nuevo = !a;
-  a = a || { tipo: 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
+  a = a || { tipo: tipoInicial === 'contenido' ? 'contenido' : 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
   const lectura = !puedeEditar();
   const canales = canalesDe(a);
   // Un editor no elige el responsable de un contenido: queda él mismo
