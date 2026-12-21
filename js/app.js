@@ -1106,7 +1106,7 @@ function abrirSubida(a) {
           const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.width = `${p}%`; });
           subidos.push({ id: r.id, nombre: f.name, tipo: f.type, tamano: f.size, url: `https://drive.google.com/file/d/${r.id}/view` });
         }
-        if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy, titulo: a.titulo, fecha: fechaLarga(a.fecha) });
+        if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy });
         await state.db.guardarMaterial({
           actividad_id: a.id, destino, copy: copy || null, carpeta_id: prep.carpeta.id, carpeta_url: prep.carpeta.url,
           archivos: subidos, subido_por: state.perfil.nombre || state.perfil.email,

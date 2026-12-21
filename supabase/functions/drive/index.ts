@@ -13,10 +13,9 @@
 //       -> { carpeta: {id, url}, subcarpetas: {video, audio, fotos} }
 //   { accion: 'iniciar_subida', carpeta_id, nombre, tipo, tamano }
 //       -> { upload_url }
-//   { accion: 'guardar_copy', carpeta_id, copy, titulo?, fecha? } -> { id, url }  (Copy.docx)
+//   { accion: 'guardar_copy', carpeta_id, copy } -> { id }
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'npm:docx@9';
 
 const RAIZ = Deno.env.get('DRIVE_CARPETA_RAIZ') || 'Repositorio MM';
 const DESTINOS: Record<string, string> = {
@@ -123,49 +122,25 @@ async function iniciarSubida(origin: string, { carpeta_id, nombre, tipo, tamano 
   return { upload_url: r.headers.get('Location') };
 }
 
-const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-
-// Arma un documento Word (.docx) con el copy: título, fecha y un párrafo por línea.
-async function copyDocx(copy: string, titulo?: string, fecha?: string): Promise<Uint8Array> {
-  const hijos: Paragraph[] = [];
-  if (titulo) hijos.push(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [new TextRun(titulo)] }));
-  if (fecha) hijos.push(new Paragraph({ children: [new TextRun({ text: fecha, italics: true, color: '555555' })] }));
-  if (titulo || fecha) hijos.push(new Paragraph({ children: [] }));
-  for (const linea of (copy || '').split(/\r?\n/)) hijos.push(new Paragraph({ children: [new TextRun(linea)] }));
-  const doc = new Document({
-    styles: { default: { document: { run: { font: 'Calibri', size: 24 } } } },
-    sections: [{ children: hijos }],
-  });
-  return new Uint8Array(await Packer.toArrayBuffer(doc));
-}
-
-async function guardarCopy({ carpeta_id, copy, titulo, fecha }:
-  { carpeta_id: string; copy: string; titulo?: string; fecha?: string }) {
-  if (!carpeta_id) throw new Error('Falta la carpeta del copy.');
+async function guardarCopy({ carpeta_id, copy }: { carpeta_id: string; copy: string }) {
   const token = await tokenGoogle();
-  const nombre = 'Copy.docx';
-  const q = `name = '${nombre}' and '${carpeta_id}' in parents and trashed = false`;
+  const q = `name = 'copy.txt' and '${carpeta_id}' in parents and trashed = false`;
   const ex = await drive(`files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`);
-  const existe = ex.files?.length ? ex.files[0].id : null;
   const limite = 'limite' + crypto.randomUUID();
-  const meta = existe ? { name: nombre } : { name: nombre, parents: [carpeta_id], mimeType: DOCX };
-  const cuerpo = new Blob([
-    `--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
-    `--${limite}\r\nContent-Type: ${DOCX}\r\n\r\n`,
-    await copyDocx(copy, titulo, fecha),
-    `\r\n--${limite}--`,
-  ]);
-  const url = existe
-    ? `https://www.googleapis.com/upload/drive/v3/files/${existe}?uploadType=multipart&fields=id,webViewLink`
-    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink';
+  const meta = ex.files?.length ? { name: 'copy.txt' } : { name: 'copy.txt', parents: [carpeta_id] };
+  const cuerpo = `--${limite}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+    `--${limite}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${copy || ''}\r\n--${limite}--`;
+  const url = ex.files?.length
+    ? `https://www.googleapis.com/upload/drive/v3/files/${ex.files[0].id}?uploadType=multipart`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
   const r = await fetch(url, {
-    method: existe ? 'PATCH' : 'POST',
+    method: ex.files?.length ? 'PATCH' : 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${limite}` },
     body: cuerpo,
   });
-  const j = await r.json().catch(() => ({}));
+  const j = await r.json();
   if (!r.ok) throw new Error(`Drive no guardó el copy: ${j.error?.message || r.status}`);
-  return { id: j.id, url: j.webViewLink || `https://drive.google.com/file/d/${j.id}/view` };
+  return { id: j.id };
 }
 
 Deno.serve(async (req) => {
