@@ -10,8 +10,8 @@ export const CONFIG = {
   TITULO: 'Contenidos Mario Mesa',
   SUBTITULO: 'Gestión de contenidos municipales',
 
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://nvbsrcmumrmbyhabtevl.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_q17hbNzLYbp_xXUFUqoEfg_9evDuMzb',
 
   CATEGORIAS: [
     'Terreno', 'Reunión', 'Ceremonia', 'Obras', 'Salud', 'Educación',
