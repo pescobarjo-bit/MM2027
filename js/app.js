@@ -1091,26 +1091,34 @@ function abrirSubida(a) {
       if (!archivos.length && !copy) throw new Error('Adjunta al menos un archivo o escribe el copy.');
       const destino = datos.destino;
       const prog = $('#subida-progreso');
-      $$('input, textarea', form).forEach((x) => { x.disabled = true; });
+      const campos = $$('input, textarea', form);
+      campos.forEach((x) => { x.disabled = true; });
       prog.innerHTML = '<div class="item-sub">Preparando la carpeta en Drive…</div>';
-      const prep = await state.db.drive('preparar', { destino, fecha: a.fecha, titulo: a.titulo });
-      prog.innerHTML = archivos.map((f, i) => `
-        <div class="subida-fila"><span>${esc(f.name)} <small>(${tamanoTxt(f.size)})</small></span>
-          <span class="barra"><i id="barra-${i}"></i></span></div>`).join('');
-      const subidos = [];
-      for (const [i, f] of archivos.entries()) {
-        const carpetaId = destino === 'prensa' ? carpetaPrensa(f, prep) : prep.carpeta.id;
-        const ses = await state.db.drive('iniciar_subida', { carpeta_id: carpetaId, nombre: f.name, tipo: f.type, tamano: f.size });
-        const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.width = `${p}%`; });
-        subidos.push({ id: r.id, nombre: f.name, tipo: f.type, tamano: f.size, url: `https://drive.google.com/file/d/${r.id}/view` });
+      try {
+        const prep = await state.db.drive('preparar', { destino, fecha: a.fecha, titulo: a.titulo });
+        prog.innerHTML = archivos.map((f, i) => `
+          <div class="subida-fila"><span>${esc(f.name)} <small>(${tamanoTxt(f.size)})</small></span>
+            <span class="barra"><i id="barra-${i}"></i></span></div>`).join('');
+        const subidos = [];
+        for (const [i, f] of archivos.entries()) {
+          const carpetaId = destino === 'prensa' ? carpetaPrensa(f, prep) : prep.carpeta.id;
+          const ses = await state.db.drive('iniciar_subida', { carpeta_id: carpetaId, nombre: f.name, tipo: f.type, tamano: f.size });
+          const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.width = `${p}%`; });
+          subidos.push({ id: r.id, nombre: f.name, tipo: f.type, tamano: f.size, url: `https://drive.google.com/file/d/${r.id}/view` });
+        }
+        if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy });
+        await state.db.guardarMaterial({
+          actividad_id: a.id, destino, copy: copy || null, carpeta_id: prep.carpeta.id, carpeta_url: prep.carpeta.url,
+          archivos: subidos, subido_por: state.perfil.nombre || state.perfil.email,
+        });
+        subida = { archivos, copy, url: prep.carpeta.url, destino };
+        setTimeout(() => abrirResultadoSubida(subida), 0);
+      } catch (err) {
+        // Reactiva el formulario para poder reintentar (FormData ignora los campos desactivados).
+        campos.forEach((x) => { x.disabled = false; });
+        prog.innerHTML = '';
+        throw err;
       }
-      if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy });
-      await state.db.guardarMaterial({
-        actividad_id: a.id, destino, copy: copy || null, carpeta_id: prep.carpeta.id, carpeta_url: prep.carpeta.url,
-        archivos: subidos, subido_por: state.perfil.nombre || state.perfil.email,
-      });
-      subida = { archivos, copy, url: prep.carpeta.url, destino };
-      setTimeout(() => abrirResultadoSubida(subida), 0);
     },
   });
   const form = $('#modal-form');
