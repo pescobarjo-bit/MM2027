@@ -1,0 +1,76 @@
+# CLAUDE.md — Plataforma de Contenidos Mario Meza
+
+Plataforma interna del equipo de comunicaciones del Alcalde Mario Meza (Linares, Chile): actividades, contenidos, calendario, turnos, efemérides, repositorio de material en Google Drive y métricas de redes.
+
+- Sitio: https://pescobarjo-bit.github.io/MM2027/ (GitHub Pages, rama `main`, carpeta raíz). Enlace corto del equipo: https://bit.ly/mariomeza27
+- Backend: Supabase, proyecto `nvbsrcmumrmbyhabtevl`.
+- Usuario principal y administrador: Pablo. **Todo lo que ve el usuario va en español**, también los mensajes de error y los commits que él lee.
+
+## Estructura
+
+| Ruta | Qué es |
+|---|---|
+| `index.html` | Única página. Carga `js/app.js` como módulo ES. |
+| `js/app.js` | Toda la interfaz: rutas por hash (`#/inicio`, `#/actividades`…), vistas `vista*()`, formularios en modal (`abrirModal`). |
+| `js/db.js` | Acceso a datos. **Dos implementaciones con la misma interfaz**: Supabase y Demo (`localStorage`). |
+| `js/config.js` | Título, URL y clave *publishable* de Supabase, listas (categorías, canales, departamentos, turnos). |
+| `js/feriados.js` | Feriados nacionales por año (lista fija). Agregar cada año nuevo aquí. |
+| `js/redes.js` | Redes sociales y canales de difusión del Alcalde (enlaces e íconos SVG). |
+| `css/styles.css` | Estilos. Paleta en variables CSS (`--azul` #0069B3, `--celeste` #00A7E7, `--coral` #FF6A4D). |
+| `supabase/*.sql` | Esquema, permisos y cargas de datos. Pablo los ejecuta en el SQL Editor. |
+| `supabase/functions/drive` | Edge Function: sube material a Google Drive (secretos `GOOGLE_*`). |
+| `supabase/functions/metricas` | Edge Function: métricas de Facebook e Instagram desde Windsor.ai (secreto `WINDSOR_API_KEY`). |
+| `docs/` | Guías paso a paso para Pablo (Drive, métricas). |
+| `privacidad.html` | Política de privacidad (la exige la pantalla de consentimiento de Google). |
+
+No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servido tal cual.
+
+## Reglas del proyecto
+
+### Seguridad (el repositorio y el sitio son públicos)
+- **Nunca** escribir en el repositorio claves secretas: `service_role`, `sb_secret_…`, secretos de Google (`GOCSPX-…`), refresh tokens, la clave de Windsor.ai (`api_key=…`). Van solo en **Supabase → Edge Functions → Secrets**.
+- La clave `sb_publishable_…` de `js/config.js` es pública por diseño. La seguridad la dan las políticas RLS.
+- No entregar tokens de Google ni claves de terceros al navegador. Las llamadas a servicios externos con clave pasan por una Edge Function.
+- No pedir a Pablo que pegue claves en el chat.
+
+### Base de datos (Supabase)
+- Roles en `perfiles.rol`: `pendiente`, `lector`, `editor`, `admin`. Las políticas usan la función `public.mi_rol()`.
+- **Las tablas no traen permisos por defecto** en este proyecto. Cada tabla nueva necesita un `grant … to authenticated`. Si la lee una Edge Function con la clave de servicio, también necesita `grant … to service_role`. (Ejemplo: `materiales.sql` da `select` sobre `perfiles` a `service_role`.)
+- Todo SQL debe poder **ejecutarse más de una vez** sin romper nada: `create table if not exists`, `drop policy if exists` antes de `create policy`, `on conflict do nothing` en las cargas.
+- Las cargas de datos no deben pisar lo que ya existe (por ejemplo, los turnos usan `on conflict (fecha) do nothing`).
+- Antes de entregar un SQL, probarlo contra un Postgres local con un esquema `auth` simulado (`auth.users`, `auth.uid()`). Revisar que cada rol pueda hacer lo que debe y no más.
+
+### Edge Functions
+- Verify JWT **desactivado**. Cada función valida el usuario por su cuenta: `auth.getUser(jwt)` con la clave de servicio, y luego `perfiles.rol`.
+- Responder siempre `{ error: 'mensaje en español' }` con su código HTTP, y CORS para el origen que llama.
+- Pablo las publica copiando el código en el editor del dashboard. **Cada cambio en una función requiere que él la vuelva a publicar**: decírselo siempre, con el enlace *raw* del archivo.
+- Revisar la sintaxis antes de subir: `npx -y esbuild@0.24 supabase/functions/<nombre>/index.ts --format=esm > /dev/null`.
+
+### Interfaz (`js/`)
+- Cada método nuevo de `db.js` debe existir en **las dos** implementaciones (Supabase y Demo), con la misma forma de respuesta. El modo demo se activa cuando `SUPABASE_URL` está vacío.
+- Escapar todo texto que venga de datos con `esc()` antes de ponerlo en HTML.
+- Fechas locales con los helpers de `app.js` (`iso`, `parse`, `hoy`, `lunes`, `sumar`). No usar `toISOString()` para fechas del calendario, porque desfasa el día por la zona horaria de Chile.
+- Feriados: rectángulo rojo en todos los calendarios (`feriadoTag`). Turnos: azul (Pablo Escobar), amarillo (Manuel Cerda), verde (Mauricio Salazar), gris (`otro`, con nombre libre).
+- Permisos en la interfaz con `puedeEditar()` / `esAdmin()`, pero la regla real siempre está en RLS.
+
+## Cómo probar
+
+Revisar la sintaxis de cada archivo JS modificado:
+```bash
+node --check js/app.js && node --check js/db.js
+```
+
+Probar en modo demo con Playwright (ya instalado en el entorno):
+```bash
+mkdir -p /tmp/demo && cp -r index.html privacidad.html js css /tmp/demo/
+sed -i "s|SUPABASE_URL: *'[^']*'|SUPABASE_URL: ''|" /tmp/demo/js/config.js
+cd /tmp/demo && python3 -m http.server 8765
+```
+Abrir `http://localhost:8765/`, entrar con el botón **Administrador** (`[data-demo=admin]`), recorrer las secciones tocadas y comprobar que **no haya errores en la consola**. Probar también los roles Editor y Lector cuando el cambio toca permisos.
+
+## Forma de trabajo
+
+- Trabajar en una rama y abrir un Pull Request. **Pablo revisa y hace el merge** a `main`; no hacer merge por él.
+- Después del merge, GitHub Pages tarda unos 2 minutos. Pablo debe presionar **Ctrl+F5** para ver los cambios.
+- Si un cambio necesita pasos manuales (ejecutar un SQL, publicar una función, agregar un secreto), dejar una guía en `docs/` y decir en el PR que esos pasos van **antes** del merge.
+- Pablo prefiere explicaciones precisas y paso a paso, con enlaces directos al dashboard de Supabase o de Google.
