@@ -28,7 +28,7 @@ Repositorio MM/
    - Información de contacto: tu correo. Acepta y presiona **Crear**.
 5. Agrega el permiso. En el menú izquierdo entra a **Acceso a los datos** y presiona **Agregar o quitar permisos**. Busca `.../auth/drive.file`, márcalo y presiona **Actualizar** y luego **Guardar**.
    - Este permiso solo deja a la plataforma ver los archivos que ella misma crea. No puede ver el resto de tu Drive.
-6. Publica la app. Entra a **Público** y presiona **Publicar app** y luego **Confirmar**. Si no la publicas, la conexión se corta a los 7 días.
+6. Publica la app. Primero entra a **Desarrollo de la marca** y completa el nombre de la app (`Plataforma MM`), el correo de asistencia y el correo de contacto del desarrollador. No subas un logo, porque exige verificación. Presiona **Guardar**. Luego entra a **Público** y presiona **Publicar app** y luego **Confirmar**. Si no la publicas, la conexión se corta a los 7 días.
 7. Crea las credenciales. Entra a **Clientes**, presiona **Crear cliente** y completa:
    - Tipo de aplicación: **Aplicación web**. Nombre: `Plataforma MM`.
    - En **URIs de redireccionamiento autorizados**, agrega `https://developers.google.com/oauthplayground`.
