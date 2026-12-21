@@ -9,7 +9,16 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
   'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const ROLES = { pendiente: 'Pendiente', lector: 'Lector', editor: 'Editor', admin: 'Administrador' };
-const ESTADOS = { planificada: 'Planificada', realizada: 'Realizada', cancelada: 'Cancelada' };
+const ESTADOS = {
+  planificada: 'Planificada', realizada: 'Realizada', publicada: 'Publicada',
+  suspendida: 'Suspendida', cancelada: 'Cancelada',
+};
+// "canal" se guarda como texto con varias redes separadas por coma.
+const canalesDe = (a) => (a.canal ? a.canal.split(',').map((c) => c.trim()).filter(Boolean) : []);
+const enlacesDe = (a) => [
+  ...CONFIG.ENLACES.filter((e) => a[e.campo]).map((e) => ({ red: e.red, url: a[e.campo] })),
+  ...(a.enlace ? [{ red: 'Enlace', url: a.enlace }] : []),
+];
 const TIPOS = { actividad: 'Actividad', contenido: 'Contenido' };
 const TURNOS = Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, t]));
 const AMBITOS = { local: 'Local', regional: 'Regional', nacional: 'Nacional', internacional: 'Internacional' };
@@ -286,7 +295,8 @@ function tarjeta(a) {
     <div class="item-meta">
       <span class="tag tag-${a.tipo}">${TIPOS[a.tipo]}</span>
       ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}
-      ${a.canal ? `<span class="tag tag-canal">${esc(a.canal)}</span>` : ''}
+      ${canalesDe(a).map((c) => `<span class="tag tag-canal">${esc(c)}</span>`).join('')}
+      ${a.tipo === 'actividad' && a.responsable ? `<span class="tag">${esc(a.responsable)}</span>` : ''}
       <span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span>
     </div>
     <h4>${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${esc(a.titulo)}</h4>
@@ -706,7 +716,7 @@ async function vistaHistorico(v) {
             <td>${esc(a.categoria || '')}</td>
             <td>${esc(a.lugar || a.canal || '')}</td>
             <td><span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span></td>
-            <td>${a.enlace ? `<a href="${esc(a.enlace)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Ver</a>` : ''}</td>
+            <td class="nowrap">${enlacesDe(a).map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(e.red)}</a>`).join(' · ')}</td>
           </tr>`;
         }).join('')}</tbody>
       </table></div>` : vacio('No hay actividades con esos filtros.')}`;
@@ -727,7 +737,8 @@ async function vistaHistorico(v) {
   enlazar('#f-hasta', 'hasta', true);
 
   $('#btn-csv').onclick = () => {
-    const cols = ['fecha', 'hora', 'tipo', 'titulo', 'categoria', 'canal', 'lugar', 'estado', 'responsable', 'enlace', 'descripcion'];
+    const cols = ['fecha', 'hora', 'tipo', 'titulo', 'categoria', 'canal', 'lugar', 'estado', 'responsable',
+      ...CONFIG.ENLACES.map((e) => e.campo), 'enlace', 'descripcion'];
     const celda = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
     const csv = [cols.join(';'), ...filtrar().map((a) => cols.map((c) => celda(a[c])).join(';'))].join('\r\n');
     const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -884,6 +895,15 @@ function abrirActividad(a, fechaInicial) {
   const nuevo = !a;
   a = a || { tipo: 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
   const lectura = !puedeEditar();
+  const canales = canalesDe(a);
+  // Opciones de "Responsable" según el tipo. Conserva un valor antiguo que no esté en la lista.
+  const responsables = (tipo) => {
+    const lista = tipo === 'contenido' ? CONFIG.TURNOS.map((t) => t.nombre) : CONFIG.DEPARTAMENTOS;
+    return a.responsable && !lista.includes(a.responsable) && tipo === a.tipo ? [a.responsable, ...lista] : lista;
+  };
+  const opcionesResp = (tipo) => `<option value="">— Seleccionar —</option>${responsables(tipo)
+    .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`;
+
   abrirModal({
     titulo: nuevo ? 'Nueva actividad o contenido' : (lectura ? a.titulo : 'Editar'),
     soloLectura: lectura,
@@ -899,20 +919,46 @@ function abrirActividad(a, fechaInicial) {
       </div>
       <div class="fila">
         <label>Categoría<input name="categoria" list="lista-cat" value="${esc(a.categoria)}"></label>
-        <label>Canal / red<input name="canal" list="lista-canal" value="${esc(a.canal)}" placeholder="Para contenidos"></label>
+        <label>Lugar<input name="lugar" value="${esc(a.lugar)}"></label>
       </div>
       <datalist id="lista-cat">${CONFIG.CATEGORIAS.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <datalist id="lista-canal">${CONFIG.CANALES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <div class="fila">
-        <label>Lugar<input name="lugar" value="${esc(a.lugar)}"></label>
-        <label>Responsable<input name="responsable" value="${esc(a.responsable)}"></label>
-      </div>
+      <fieldset class="solo-contenido canales">
+        <legend>Canal / Red <small>(puedes marcar varias)</small></legend>
+        ${CONFIG.CANALES.map((c) => `<label class="check"><input type="checkbox" name="canal" value="${esc(c)}" ${canales.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
+      </fieldset>
+      <label><span id="resp-etiqueta">${a.tipo === 'contenido' ? 'Responsable (funcionario)' : 'Responsable (departamento o unidad)'}</span>
+        <select name="responsable">${opcionesResp(a.tipo)}</select></label>
       <label>Descripción<textarea name="descripcion" rows="4">${esc(a.descripcion)}</textarea></label>
-      <label>Enlace (fotos, publicación, nota)<input type="url" name="enlace" value="${esc(a.enlace)}" placeholder="https://"></label>
-      ${lectura && a.enlace ? `<a href="${esc(a.enlace)}" target="_blank" rel="noopener">Abrir enlace</a>` : ''}`,
-    onGuardar: (datos) => state.db.guardarActividad({ ...(nuevo ? {} : { id: a.id }), ...limpiar(datos) }),
+      <fieldset class="solo-contenido enlaces">
+        <legend>Contenido publicado</legend>
+        ${CONFIG.ENLACES.map((e) => `
+          <label>Enlace ${esc(e.red)}<input type="url" name="${e.campo}" value="${esc(a[e.campo])}" placeholder="https://"></label>
+          ${lectura && a[e.campo] ? `<a class="enlace-abrir" href="${esc(a[e.campo])}" target="_blank" rel="noopener">Abrir en ${esc(e.red)}</a>` : ''}`).join('')}
+        ${a.enlace ? `<p class="item-sub">Enlace anterior: <a href="${esc(a.enlace)}" target="_blank" rel="noopener">${esc(a.enlace)}</a></p>` : ''}
+      </fieldset>`,
+    onGuardar: (datos) => {
+      const d = limpiar(datos);
+      if (d.tipo === 'contenido') {
+        d.canal = $$('#modal-form [name=canal]:checked').map((x) => x.value).join(', ') || null;
+      } else {
+        d.canal = null;
+        CONFIG.ENLACES.forEach((e) => { d[e.campo] = null; });
+      }
+      return state.db.guardarActividad({ ...(nuevo ? {} : { id: a.id }), ...d });
+    },
     onEliminar: nuevo ? null : () => state.db.eliminarActividad(a.id),
   });
+
+  // Muestra u oculta los campos según el tipo elegido.
+  const form = $('#modal-form');
+  const ajustarTipo = (cambio) => {
+    const tipo = form.tipo.value;
+    $$('.solo-contenido', form).forEach((x) => { x.hidden = tipo !== 'contenido'; });
+    $('#resp-etiqueta').textContent = tipo === 'contenido' ? 'Responsable (funcionario)' : 'Responsable (departamento o unidad)';
+    if (cambio) form.responsable.innerHTML = opcionesResp(tipo);
+  };
+  ajustarTipo(false);
+  form.tipo.addEventListener('change', () => ajustarTipo(true));
 }
 
 function abrirEfemeride(e) {
