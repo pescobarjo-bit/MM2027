@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { crearDB } from './db.js';
+import { FERIADOS } from './feriados.js';
 
 // ---------------------------------------------------------------------
 // Constantes y utilidades
@@ -25,6 +26,7 @@ const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const hoy = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const sumar = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const diasEntre = (a, b) => Math.round((parse(b) - parse(a)) / 86400000) + 1;
 const lunes = (d) => sumar(d, -((d.getDay() + 6) % 7));
 const fechaLarga = (s) => cap(parse(s).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' }));
 const fechaCorta = (s) => parse(s).toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -47,6 +49,7 @@ const state = {
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
   turnoAnio: new Date().getFullYear(),
+  feriadosLegales: [],
 };
 const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
 const esAdmin = () => state.perfil?.rol === 'admin';
@@ -56,6 +59,14 @@ const cargarTurnos = async (desde, hasta) => {
     lista.forEach((t) => state.turnos.set(t.fecha, t.funcionario));
   } catch { /* si la tabla aún no existe, la plataforma sigue funcionando sin turnos */ }
 };
+const cargarFeriadosLegales = async (desde, hasta) => {
+  try { state.feriadosLegales = await state.db.listarFeriadosLegales({ desde, hasta }); } catch { state.feriadosLegales = []; }
+};
+// Funcionarios (objetos de CONFIG.TURNOS) con feriado legal ese día.
+const enFeriadoLegal = (fechaISO) => CONFIG.TURNOS.filter((t) =>
+  state.feriadosLegales.some((p) => p.funcionario === t.id && p.desde <= fechaISO && fechaISO <= p.hasta));
+const feriadoDe = (fechaISO) => FERIADOS[fechaISO] || null;
+const feriadoTitulo = (f) => `Feriado: ${f.nombre}${f.irrenunciable ? ' (irrenunciable)' : ''}`;
 const turnoDe = (fechaISO) => TURNOS[state.turnos.get(fechaISO)] || null;
 const quitarColorTurno = (clases) => clases.replace(/\bturno-(azul|amarillo|verde)\b/g, '').trim();
 const cachear = (lista) => lista.forEach((a) => state.cache.set(a.id, a));
@@ -322,6 +333,23 @@ async function cambiarTurno(sel, alTerminar) {
   }
 }
 
+function feriadoTag(f) {
+  return f ? `<span class="feriado-tag" title="${esc(feriadoTitulo(f))}">${esc(f.nombre)}</span>` : '';
+}
+
+function flTags(lista) {
+  return lista.map((t) => `<span class="fl-tag turno-${t.color}" title="Feriado legal: ${esc(t.nombre)}">FL ${esc(t.corto)}</span>`).join('');
+}
+
+// Bloque del día: feriado nacional + feriados legales (Calendario).
+function avisosDia(d) {
+  const f = feriadoDe(d);
+  const fl = enFeriadoLegal(d);
+  return `
+    ${f ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(f))}</b></div>` : ''}
+    ${fl.length ? `<div class="aviso-fl">Feriado legal: ${fl.map((t) => `<span class="fl-tag turno-${t.color}">${esc(t.nombre)}</span>`).join(' ')}</div>` : ''}`;
+}
+
 function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
 
 // ---------------------------------------------------------------------
@@ -333,7 +361,7 @@ async function vistaInicio(v) {
   const fin = sumar(ini, 6);
   const acts = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
   cachear(acts);
-  await cargarTurnos(iso(ini), iso(fin));
+  await Promise.all([cargarTurnos(iso(ini), iso(fin)), cargarFeriadosLegales(iso(ini), iso(fin))]);
 
   const proximas = [];
   for (let i = 0; i < 30; i++) {
@@ -372,7 +400,9 @@ async function vistaInicio(v) {
           <div class="dia-cab">
             <span>${fechaLarga(d)}</span>
             ${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}
+            ${feriadoTag(feriadoDe(d))}
             ${turnoTag(turnoDe(d))}
+            ${flTags(enFeriadoLegal(d))}
             ${puedeEditar() ? `<button class="btn-mini" data-nuevo="${d}" title="Agregar en este día">+</button>` : ''}
           </div>
           ${efes.length ? `<div class="efes">${efes.map(efeTag).join('')}</div>` : ''}
@@ -407,7 +437,7 @@ async function vistaCalendario(v) {
   const fin = sumar(lunes(new Date(m.getFullYear(), m.getMonth() + 1, 0)), 6);
   const todas = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
   cachear(todas);
-  await cargarTurnos(iso(ini), iso(fin));
+  await Promise.all([cargarTurnos(iso(ini), iso(fin)), cargarFeriadosLegales(iso(ini), iso(fin))]);
   const acts = state.filtroTipo ? todas.filter((a) => a.tipo === state.filtroTipo) : todas;
 
   const celdas = [];
@@ -445,7 +475,8 @@ async function vistaCalendario(v) {
         const efes = efemeridesDe(d);
         return `
         <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
-          <div class="cal-num">${parse(d).getDate()}</div>
+          <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoDe(d) ? `<span class="feriado-rect" title="${esc(feriadoTitulo(feriadoDe(d)))}"></span>` : ''}</div>
+          ${feriadoDe(d) ? `<div class="cal-feriado" title="${esc(feriadoTitulo(feriadoDe(d)))}">${esc(feriadoDe(d).nombre)}</div>` : ''}
           ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
           ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">★ ${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
           <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
@@ -463,6 +494,7 @@ async function vistaCalendario(v) {
     const t = turnoDe(d);
     $('#cal-detalle').innerHTML = `
       <h2>${fechaLarga(d)}</h2>
+      ${avisosDia(d)}
       <div class="turno-dia ${t ? `turno-${t.color}` : 'sin-turno'}">
         <span class="turno-dia-et">Turno en terreno</span>
         ${esAdmin() ? selectorTurno(d, 'turno-select-grande') : `<b>${t ? esc(t.nombre) : 'Sin turno asignado'}</b>`}
@@ -507,7 +539,7 @@ async function vistaCalendario(v) {
 // ---------------------------------------------------------------------
 async function vistaTurnos(v) {
   const anio = state.turnoAnio;
-  await cargarTurnos(`${anio}-01-01`, `${anio}-12-31`);
+  await Promise.all([cargarTurnos(`${anio}-01-01`, `${anio}-12-31`), cargarFeriadosLegales(`${anio}-01-01`, `${anio}-12-31`)]);
   const admin = esAdmin();
   const hISO = iso(hoy());
   const contar = () => {
@@ -527,10 +559,16 @@ async function vistaTurnos(v) {
     for (let d = 1; d <= ultimo.getDate(); d++) {
       const f = iso(new Date(anio, m, d));
       const t = turnoDe(f);
+      const fer = feriadoDe(f);
+      const fl = enFeriadoLegal(f);
+      const titulo = [t ? `Turno: ${t.nombre}` : 'Sin turno', fer && feriadoTitulo(fer),
+        ...fl.map((x) => `Feriado legal: ${x.nombre}`)].filter(Boolean).join('\n');
       celdas.push(`
-        <div class="tm-celda ${t ? `turno-${t.color}` : ''} ${f === hISO ? 'es-hoy' : ''}" title="${t ? esc(t.nombre) : 'Sin turno'}">
+        <div class="tm-celda ${t ? `turno-${t.color}` : ''} ${f === hISO ? 'es-hoy' : ''} ${fer ? 'es-feriado' : ''}" title="${esc(titulo)}">
+          ${fer ? '<span class="feriado-rect"></span>' : ''}
           <span class="tm-num">${d}</span>
           <span class="tm-nombre">${t ? esc(t.corto) : ''}</span>
+          ${fl.length ? `<span class="tm-fl">${fl.map((x) => `<i class="turno-${x.color}">FL</i>`).join('')}</span>` : ''}
           ${admin ? selectorTurno(f) : ''}
         </div>`);
     }
@@ -555,6 +593,24 @@ async function vistaTurnos(v) {
   <p class="sub">Funcionario de comunicaciones que acompaña en terreno al Alcalde cada día.
     ${admin ? 'Elige el turno de cada día en su desplegable: se guarda al instante.' : 'Solo un administrador puede modificar los turnos.'}</p>
   <div class="turno-leyenda">${leyenda(contar())}</div>
+  <p class="sub leyenda-marcas"><span class="feriado-rect"></span> Feriado nacional
+    <span class="tm-fl"><i class="turno-azul">FL</i></span> Feriado legal (con el color del funcionario)</p>
+  <section class="panel fl-panel">
+    <h2>Feriados legales ${anio}</h2>
+    ${admin ? `
+    <form id="fl-form" class="fl-form">
+      <label>Funcionario<select name="funcionario" required>${CONFIG.TURNOS.map((t) => `<option value="${t.id}">${esc(t.nombre)}</option>`).join('')}</select></label>
+      <label>Desde<input type="date" name="desde" required></label>
+      <label>Hasta<input type="date" name="hasta" required></label>
+      <button class="btn" type="submit">+ Agregar</button>
+    </form>` : ''}
+    ${state.feriadosLegales.length ? `<ul class="fl-lista">${state.feriadosLegales.map((p) => {
+      const t = TURNOS[p.funcionario];
+      return `<li><span class="fl-tag turno-${t?.color}">${esc(t?.nombre || p.funcionario)}</span>
+        ${fechaLarga(p.desde)} al ${fechaLarga(p.hasta).toLowerCase()} <small>(${diasEntre(p.desde, p.hasta)} días)</small>
+        ${admin ? `<button class="btn-link peligro" data-fl-borrar="${p.id}">Eliminar</button>` : ''}</li>`;
+    }).join('')}</ul>` : vacio('No hay feriados legales registrados este año.')}
+  </section>
   <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
 
   $('.tm-anio').addEventListener('change', (e) => {
@@ -569,6 +625,26 @@ async function vistaTurnos(v) {
       $('.turno-leyenda').innerHTML = leyenda(contar());
     });
   });
+  $('#fl-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (f.hasta < f.desde) return toast('La fecha "hasta" debe ser igual o posterior a "desde".', 'error');
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      await state.db.guardarFeriadoLegal(f);
+      toast(`Feriado legal de ${TURNOS[f.funcionario].nombre} guardado.`);
+      router();
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+  });
+  $$('[data-fl-borrar]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('¿Eliminar este feriado legal?')) return;
+    try {
+      await state.db.eliminarFeriadoLegal(b.dataset.flBorrar);
+      toast('Feriado legal eliminado.');
+      router();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
   $('#anio-ant').onclick = () => { state.turnoAnio--; router(); };
   $('#anio-sig').onclick = () => { state.turnoAnio++; router(); };
 }

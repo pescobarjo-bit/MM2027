@@ -195,5 +195,6 @@ grant select, update, delete         on public.perfiles    to authenticated;
 grant execute on function public.mi_rol() to authenticated;
 
 -- ---------------------------------------------------------------------
--- TURNOS: ver supabase/turnos.sql (ejecutarlo después de este archivo)
+-- TURNOS y FERIADOS LEGALES: ver supabase/turnos.sql y supabase/feriados_legales.sql
+-- (ejecutarlos después de este archivo, en ese orden)
 -- ---------------------------------------------------------------------

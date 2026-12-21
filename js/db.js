@@ -95,6 +95,20 @@ async function crearSupabase(cfg) {
       ok(await sb.from('turnos').delete().eq('fecha', fecha));
     },
 
+    async listarFeriadosLegales({ desde, hasta } = {}) {
+      let q = sb.from('feriados_legales').select('*');
+      if (desde) q = q.gte('hasta', desde);
+      if (hasta) q = q.lte('desde', hasta);
+      return ok(await q.order('desde'));
+    },
+    async guardarFeriadoLegal({ id, ...campos }) {
+      if (id) return ok(await sb.from('feriados_legales').update(campos).eq('id', id).select().single());
+      return ok(await sb.from('feriados_legales').insert(campos).select().single());
+    },
+    async eliminarFeriadoLegal(id) {
+      ok(await sb.from('feriados_legales').delete().eq('id', id));
+    },
+
     async listarPerfiles() {
       return ok(await sb.from('perfiles').select('*').order('creado_en', { ascending: false }));
     },
@@ -144,6 +158,10 @@ function crearDemo() {
     guardar();
   }
   if (!datos.turnos) { datos.turnos = turnosEjemplo(); guardar(); }
+  if (!datos.feriadosLegales) {
+    datos.feriadosLegales = [{ id: uid(), funcionario: 'pablo', desde: '2027-01-18', hasta: '2027-02-05', nota: null }];
+    guardar();
+  }
 
   const ordenar = (lista, orden) => lista.sort((a, b) => {
     const c = a.fecha.localeCompare(b.fecha) || (a.hora || '').localeCompare(b.hora || '');
@@ -212,6 +230,25 @@ function crearDemo() {
     },
     async guardarTurno(fecha, funcionario) { datos.turnos[fecha] = funcionario; guardar(); },
     async eliminarTurno(fecha) { delete datos.turnos[fecha]; guardar(); },
+
+    async listarFeriadosLegales({ desde, hasta } = {}) {
+      return datos.feriadosLegales
+        .filter((p) => (!desde || p.hasta >= desde) && (!hasta || p.desde <= hasta))
+        .sort((a, b) => a.desde.localeCompare(b.desde));
+    },
+    async guardarFeriadoLegal(p) {
+      if (p.id) {
+        const i = datos.feriadosLegales.findIndex((x) => x.id === p.id);
+        datos.feriadosLegales[i] = { ...datos.feriadosLegales[i], ...p };
+      } else {
+        p = { ...p, id: uid() };
+        datos.feriadosLegales.push(p);
+      }
+      guardar(); return p;
+    },
+    async eliminarFeriadoLegal(id) {
+      datos.feriadosLegales = datos.feriadosLegales.filter((p) => p.id !== id); guardar();
+    },
 
     async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },
     async actualizarRol(id, rol) { datos.perfiles.find((p) => p.id === id).rol = rol; guardar(); },

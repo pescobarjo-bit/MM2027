@@ -326,3 +326,38 @@ nav a.activo { background: rgba(255, 255, 255, .16); color: #fff; font-weight: 7
 @media (max-width: 800px) {
   .cal-turno { display: none; }
 }
+
+/* ---------- Feriados nacionales y feriados legales ---------- */
+.feriado-rect { display: inline-block; width: 14px; height: 7px; background: #d81b1b; border-radius: 2px; vertical-align: middle; }
+.cal-cab { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.cal-feriado {
+  font-size: .68rem; font-weight: 700; color: #fff; background: #d81b1b; border-radius: 3px; padding: 0 .3rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.feriado-tag { display: inline-block; font-size: .72rem; font-weight: 700; color: #fff; background: #d81b1b; border-radius: 4px; padding: .05rem .5rem; white-space: nowrap; }
+.fl-tag {
+  display: inline-block; font-size: .72rem; font-weight: 600; border-radius: 4px; padding: .05rem .45rem; white-space: nowrap;
+  background: #fff; color: var(--t-texto); border: 1px dashed var(--t-borde);
+}
+.aviso-feriado { display: flex; align-items: center; gap: .5rem; color: #b71c1c; background: #fdecec; border-radius: 8px; padding: .45rem .7rem; margin-bottom: .6rem; font-size: .9rem; }
+.aviso-fl { font-size: .85rem; margin-bottom: .6rem; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.tm-celda .feriado-rect { position: absolute; top: 2px; right: 2px; width: 10px; height: 5px; }
+.tm-celda.es-feriado .tm-num { color: #d81b1b; }
+.tm-fl { display: flex; gap: 1px; justify-content: center; flex-wrap: wrap; }
+.tm-fl i {
+  font-style: normal; font-size: .52rem; font-weight: 800; line-height: 1; padding: 1px 2px; border-radius: 2px;
+  background: var(--t-borde); color: #fff;
+}
+.tm-fl i.turno-amarillo { color: #3b2a00; }
+.leyenda-marcas { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.leyenda-marcas .tm-fl { display: inline-flex; margin-left: .8rem; }
+.fl-panel { margin-bottom: 1rem; }
+.fl-form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; margin-bottom: .8rem; }
+.fl-form label { display: flex; flex-direction: column; font-size: .8rem; font-weight: 600; gap: .2rem; }
+.fl-form select, .fl-form input { font: inherit; padding: .35rem .5rem; border: 1px solid var(--borde); border-radius: 6px; }
+.fl-lista { list-style: none; margin: 0; padding: 0; }
+.fl-lista li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem 0; border-bottom: 1px solid var(--borde); font-size: .9rem; }
+.fl-lista li:last-child { border-bottom: 0; }
+@media (max-width: 800px) {
+  .cal-feriado { display: none; }
+}
