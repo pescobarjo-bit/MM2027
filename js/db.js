@@ -83,13 +83,13 @@ async function crearSupabase(cfg) {
     },
 
     async listarTurnos({ desde, hasta } = {}) {
-      let q = sb.from('turnos').select('fecha, funcionario');
+      let q = sb.from('turnos').select('fecha, funcionario, nombre');
       if (desde) q = q.gte('fecha', desde);
       if (hasta) q = q.lte('fecha', hasta);
       return ok(await q.order('fecha').limit(5000));
     },
     async guardarTurno(fecha, funcionario) {
-      ok(await sb.from('turnos').upsert({ fecha, funcionario }, { onConflict: 'fecha' }));
+      ok(await sb.from('turnos').upsert({ fecha, funcionario, nombre: null }, { onConflict: 'fecha' }));
     },
     async eliminarTurno(fecha) {
       ok(await sb.from('turnos').delete().eq('fecha', fecha));
@@ -226,7 +226,7 @@ function crearDemo() {
     async listarTurnos({ desde, hasta } = {}) {
       return Object.entries(datos.turnos)
         .filter(([f]) => (!desde || f >= desde) && (!hasta || f <= hasta))
-        .map(([fecha, funcionario]) => ({ fecha, funcionario }));
+        .map(([fecha, v]) => (typeof v === 'string' ? { fecha, funcionario: v } : { fecha, ...v }));
     },
     async guardarTurno(fecha, funcionario) { datos.turnos[fecha] = funcionario; guardar(); },
     async eliminarTurno(fecha) { delete datos.turnos[fecha]; guardar(); },

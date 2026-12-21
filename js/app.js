@@ -58,6 +58,7 @@ const state = {
   hist: { q: '', tipo: '', categoria: '', estado: '', desde: '', hasta: '' },
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
+  turnosNombre: new Map(), // nombre libre de los turnos 'otro' (personas fuera de la lista)
   turnoAnio: new Date().getFullYear(),
   feriadosLegales: [],
 };
@@ -66,7 +67,10 @@ const esAdmin = () => state.perfil?.rol === 'admin';
 const cargarTurnos = async (desde, hasta) => {
   try {
     const lista = await state.db.listarTurnos({ desde, hasta });
-    lista.forEach((t) => state.turnos.set(t.fecha, t.funcionario));
+    lista.forEach((t) => {
+      state.turnos.set(t.fecha, t.funcionario);
+      if (t.nombre) state.turnosNombre.set(t.fecha, t.nombre); else state.turnosNombre.delete(t.fecha);
+    });
   } catch { /* si la tabla aún no existe, la plataforma sigue funcionando sin turnos */ }
 };
 const cargarFeriadosLegales = async (desde, hasta) => {
@@ -77,8 +81,15 @@ const enFeriadoLegal = (fechaISO) => CONFIG.TURNOS.filter((t) =>
   state.feriadosLegales.some((p) => p.funcionario === t.id && p.desde <= fechaISO && fechaISO <= p.hasta));
 const feriadoDe = (fechaISO) => FERIADOS[fechaISO] || null;
 const feriadoTitulo = (f) => `Feriado: ${f.nombre}${f.irrenunciable ? ' (irrenunciable)' : ''}`;
-const turnoDe = (fechaISO) => TURNOS[state.turnos.get(fechaISO)] || null;
-const quitarColorTurno = (clases) => clases.replace(/\bturno-(azul|amarillo|verde)\b/g, '').trim();
+const turnoDe = (fechaISO) => {
+  const id = state.turnos.get(fechaISO);
+  if (id === 'otro') {
+    const n = state.turnosNombre.get(fechaISO) || 'Otro';
+    return { id: 'otro', nombre: n, corto: n, color: 'gris' };
+  }
+  return TURNOS[id] || null;
+};
+const quitarColorTurno = (clases) => clases.replace(/\bturno-(azul|amarillo|verde|gris)\b/g, '').trim();
 const cachear = (lista) => lista.forEach((a) => state.cache.set(a.id, a));
 const efemeridesDe = (fechaISO) => {
   const d = parse(fechaISO);
@@ -321,19 +332,23 @@ function turnoTag(t) {
 // Selector de turno (solo admin). Guarda al cambiar.
 function selectorTurno(fecha, clase = '') {
   const actual = state.turnos.get(fecha) || '';
-  return `<select class="turno-select ${clase} ${actual ? `turno-${TURNOS[actual]?.color}` : ''}" data-turno-fecha="${fecha}" aria-label="Turno del ${fecha}">
-    <option value="">—</option>${CONFIG.TURNOS.map((t) => `<option value="${t.id}" ${t.id === actual ? 'selected' : ''}>${esc(t.corto)}</option>`).join('')}
+  const t = turnoDe(fecha);
+  return `<select class="turno-select ${clase} ${t ? `turno-${t.color}` : ''}" data-turno-fecha="${fecha}" aria-label="Turno del ${fecha}">
+    <option value="">—</option>${actual === 'otro' ? `<option value="otro" selected>${esc(t.nombre)}</option>` : ''}${CONFIG.TURNOS.map((t) => `<option value="${t.id}" ${t.id === actual ? 'selected' : ''}>${esc(t.corto)}</option>`).join('')}
   </select>`;
 }
 
 async function cambiarTurno(sel, alTerminar) {
   const fecha = sel.dataset.turnoFecha;
   const valor = sel.value;
+  if (valor === 'otro') return;
   sel.disabled = true;
   try {
     if (valor) await state.db.guardarTurno(fecha, valor);
     else await state.db.eliminarTurno(fecha);
     if (valor) state.turnos.set(fecha, valor); else state.turnos.delete(fecha);
+    state.turnosNombre.delete(fecha);
+    sel.querySelector('option[value="otro"]')?.remove();
     sel.className = quitarColorTurno(sel.className) + (valor ? ` turno-${TURNOS[valor].color}` : '');
     toast(valor ? `Turno del ${fechaLarga(fecha).toLowerCase()}: ${TURNOS[valor].nombre}.` : 'Turno eliminado.');
     alTerminar?.();
@@ -555,12 +570,13 @@ async function vistaTurnos(v) {
   const admin = esAdmin();
   const hISO = iso(hoy());
   const contar = () => {
-    const c = Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, 0]));
+    const c = { ...Object.fromEntries(CONFIG.TURNOS.map((t) => [t.id, 0])), otro: 0 };
     state.turnos.forEach((f, fecha) => { if (fecha.startsWith(`${anio}-`) && f in c) c[f]++; });
     return c;
   };
   const leyenda = (c) => CONFIG.TURNOS.map((t) =>
-    `<span class="turno-tag turno-${t.color}">${esc(t.nombre)} · ${c[t.id]} día${c[t.id] === 1 ? '' : 's'}</span>`).join('');
+    `<span class="turno-tag turno-${t.color}">${esc(t.nombre)} · ${c[t.id]} día${c[t.id] === 1 ? '' : 's'}</span>`).join('')
+    + (c.otro ? `<span class="turno-tag turno-gris">Otros · ${c.otro} día${c.otro === 1 ? '' : 's'}</span>` : '');
 
   const mesHTML = (m) => {
     const primero = new Date(anio, m, 1);
