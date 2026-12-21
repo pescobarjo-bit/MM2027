@@ -393,3 +393,24 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .red-usuario { color: var(--texto-2); font-size: .9rem; }
 .redes-titulo { margin: 1.8rem 0 .9rem; font-size: 1.2rem; }
 .red-ir { margin-top: .5rem; font-size: .85rem; font-weight: 700; color: var(--azul); }
+
+/* ---------- Repositorio de material ---------- */
+.materiales-ficha { border-top: 1px solid var(--borde); margin-top: .4rem; padding-top: .8rem; }
+.materiales-cab { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.btn-mini-texto { padding: .3rem .7rem; font-size: .85rem; }
+.material { border: 1px solid var(--borde); border-radius: 8px; padding: .7rem .8rem; margin-bottom: .6rem; background: var(--blanco); }
+.material-cab { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .3rem; }
+.sp-izq { margin-left: auto; }
+.material-archivos { margin: .2rem 0 .4rem; padding-left: 1.1rem; font-size: .88rem; }
+.material-copy { white-space: pre-wrap; font-size: .88rem; background: var(--fondo); border-radius: 6px; padding: .5rem .6rem; margin-bottom: .5rem; max-height: 9rem; overflow: auto; }
+.acciones-material { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.acciones-material .btn { padding: .4rem .8rem; font-size: .85rem; text-decoration: none; }
+.btn-wsp { background: #1fa855; }
+.btn-wsp:hover { background: #178a45; }
+.destino-redes { background: var(--azul-claro); color: var(--azul); }
+.destino-prensa { background: var(--coral-claro); color: var(--coral-osc); }
+.destino-municipalidad { background: var(--verde-claro); color: var(--verde); }
+.subida-progreso { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .6rem; }
+.subida-fila { display: grid; grid-template-columns: 1fr 140px; gap: .6rem; align-items: center; font-size: .85rem; }
+.barra { height: 8px; background: var(--fondo); border-radius: 99px; overflow: hidden; }
+.barra i { display: block; height: 100%; width: 0; background: var(--celeste); transition: width .2s; }
