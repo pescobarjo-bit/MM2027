@@ -55,10 +55,14 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 
 ## Cómo probar
 
-Revisar la sintaxis de cada archivo JS modificado:
+Revisar la sintaxis de cada archivo JS modificado (los archivos son módulos ES; `node --check archivo.js` **no** detecta sus errores en Node 22, hay que pasarlos por stdin):
 ```bash
-node --check js/app.js && node --check js/db.js
+for f in js/*.js; do node --input-type=module --check < "$f" || echo "ERROR en $f"; done
 ```
+
+Hooks automáticos (`.claude/settings.json`):
+- `bloquear-secretos.mjs` (antes de editar): rechaza ediciones que escriban el valor de una clave secreta.
+- `revisar-sintaxis.mjs` (después de editar): revisa la sintaxis de `js/*.js` y de `supabase/functions/**/*.ts`.
 
 Probar en modo demo con Playwright (ya instalado en el entorno):
 ```bash
