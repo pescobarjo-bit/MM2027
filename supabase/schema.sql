@@ -73,9 +73,13 @@ create table if not exists public.actividades (
   categoria       text,
   canal           text,
   estado          text not null default 'planificada'
-                  check (estado in ('planificada', 'realizada', 'cancelada')),
+                  check (estado in ('planificada', 'realizada', 'publicada', 'suspendida', 'cancelada')),
   responsable     text,
   enlace          text,
+  enlace_facebook  text,
+  enlace_instagram text,
+  enlace_tiktok    text,
+  enlace_youtube   text,
   creado_por      uuid default auth.uid() references auth.users(id) on delete set null,
   creado_en       timestamptz not null default now(),
   actualizado_en  timestamptz not null default now()

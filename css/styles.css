@@ -161,6 +161,9 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .estado.estado-realizada { color: var(--verde); }
 .estado.estado-planificada { color: var(--naranja); }
 .estado.estado-cancelada { color: var(--rojo); }
+.estado.estado-publicada { color: var(--azul); }
+.estado.estado-suspendida { color: #8a5a00; }
+.item.estado-suspendida { opacity: .75; }
 
 .ambito-local { background: var(--verde-claro); color: var(--verde); }
 .ambito-regional { background: var(--naranja-claro); color: var(--naranja); }
@@ -366,3 +369,11 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 @media (max-width: 800px) {
   .cal-feriado { display: none; }
 }
+
+/* ---------- Formulario de actividad / contenido ---------- */
+.form fieldset { border: 1px solid var(--borde); border-radius: 8px; padding: .5rem .8rem .2rem; margin: 0 0 .8rem; }
+.form legend { font-size: .85rem; font-weight: 700; color: var(--azul); padding: 0 .3rem; }
+.form legend small { font-weight: 400; color: var(--texto-2); }
+.form label.check { display: inline-flex; align-items: center; gap: .35rem; margin-right: 1.1rem; font-weight: 500; color: var(--texto); margin-bottom: .4rem; cursor: pointer; }
+.form label.check input { width: auto; margin: 0; }
+.enlace-abrir { display: inline-block; font-size: .85rem; margin: -.4rem 0 .6rem; }

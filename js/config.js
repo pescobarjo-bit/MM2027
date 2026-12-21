@@ -17,7 +17,22 @@ export const CONFIG = {
     'Terreno', 'Reunión', 'Ceremonia', 'Obras', 'Salud', 'Educación',
     'Cultura', 'Deporte', 'Social', 'Seguridad', 'Medio ambiente', 'Otro',
   ],
-  CANALES: ['Instagram', 'Facebook', 'X', 'TikTok', 'YouTube', 'Web', 'Prensa', 'Radio'],
+  // Redes donde se publica un contenido (selección múltiple).
+  CANALES: ['Facebook', 'Instagram', 'YouTube', 'TikTok', 'Prensa'],
+
+  // Departamento o unidad responsable de una actividad.
+  DEPARTAMENTOS: [
+    'Relaciones Públicas', 'Dideco', 'Deportes', 'Salud', 'Medioambiente',
+    'Seguridad Pública', 'Cultura', 'Veterinaria', 'Turismo', 'Gabinete', 'Biblioteca',
+  ],
+
+  // Enlaces del contenido publicado (campo de la base de datos y etiqueta).
+  ENLACES: [
+    { campo: 'enlace_facebook', red: 'Facebook' },
+    { campo: 'enlace_instagram', red: 'Instagram' },
+    { campo: 'enlace_tiktok', red: 'TikTok' },
+    { campo: 'enlace_youtube', red: 'YouTube' },
+  ],
 
   // Funcionarios que acompañan en terreno al Alcalde (sección Turnos).
   // "id" se guarda en la base de datos: no lo cambies si ya hay turnos cargados.
