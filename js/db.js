@@ -134,6 +134,19 @@ async function crearSupabase(cfg) {
       }
       return data;
     },
+    // Métricas de Facebook e Instagram (función "metricas", lee Windsor.ai).
+    async metricas({ desde, hasta, refrescar = false }) {
+      const { data, error } = await sb.functions.invoke('metricas', { body: { desde, hasta, refrescar } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+        if (/Failed to send|NetworkError|Load failed/i.test(msg)) {
+          msg = 'No se pudo conectar con las métricas. Revisa que la función "metricas" esté publicada en Supabase.';
+        }
+        throw new Error(msg);
+      }
+      return data;
+    },
 
     async listarPerfiles() {
       return ok(await sb.from('perfiles').select('*').order('creado_en', { ascending: false }));
@@ -310,6 +323,49 @@ function crearDemo() {
       }
       if (accion === 'iniciar_subida') return { upload_url: null, demo: true };
       return { id };
+    },
+    // Métricas de ejemplo: números inventados, con la misma forma que la función real.
+    async metricas({ desde, hasta }) {
+      const mover = (f, m) => {
+        const [y, mm, d] = f.split('-').map(Number);
+        const x = new Date(y, mm - 1 + m, 1);
+        const ult = new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate();
+        x.setDate(Math.min(d, ult));
+        return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+      };
+      const dias = Math.round((new Date(hasta) - new Date(desde)) / 86400000) + 1;
+      const red = (base, nombre) => {
+        const pubs = [...Array(8)].map((_, i) => ({
+          id: `${nombre}-${i}`,
+          fecha: `${desde}T1${i}:00:00+0000`,
+          texto: ['Inauguración de la plaza Los Aromos', 'Operativo de salud en el sector oriente', 'Cursos de natación de verano',
+            'Pórticos de seguridad con lectura de patentes', 'Concierto de Navidad en la Plaza de Armas', 'Entrega de juguetes en Villa Las Rosas',
+            'Reunión con dirigentes vecinales', 'Avance de obras en avenida León Bustos'][i],
+          url: 'https://www.facebook.com/mariomeza2019',
+          imagen: null,
+          tipo: i % 3 === 0 ? 'Reel' : 'Publicación',
+          vistas: Math.round(base * 40 / (i + 1.5)),
+          interacciones: Math.round(base * 1.3 / ((i * 7) % 8 + 1)),
+        }));
+        const tot = (f) => ({ vistas: Math.round(base * 900 * dias * f), interacciones: Math.round(base * 40 * dias * f) });
+        return {
+          totales: { actual: tot(1), mes_anterior: tot(0.86), anio_anterior: tot(1.12) },
+          publicaciones: pubs.length,
+          top_interacciones: [...pubs].sort((a, b) => b.interacciones - a.interacciones).slice(0, 5),
+          top_vistas: [...pubs].sort((a, b) => b.vistas - a.vistas).slice(0, 5),
+        };
+      };
+      return {
+        rangos: {
+          actual: { desde, hasta },
+          mes_anterior: { desde: mover(desde, -1), hasta: mover(hasta, -1) },
+          anio_anterior: { desde: mover(desde, -12), hasta: mover(hasta, -12) },
+        },
+        facebook: red(60, 'fb'),
+        instagram: red(35, 'ig'),
+        actualizado: new Date().toISOString(),
+        demo: true,
+      };
     },
 
     async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },
