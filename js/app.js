@@ -86,7 +86,8 @@ async function cargarSesion() {
   const s = await state.db.sesion();
   state.uid = s?.user?.id ?? null;
   if (!s) { state.perfil = null; return vistaLogin(); }
-  try { state.perfil = await state.db.miPerfil(); } catch { state.perfil = null; }
+  state.errorPerfil = null;
+  try { state.perfil = await state.db.miPerfil(); } catch (e) { state.perfil = null; state.errorPerfil = e.message; }
   if (!state.perfil || state.perfil.rol === 'pendiente') return vistaPendiente();
   try { state.efemerides = await state.db.listarEfemerides(); } catch { state.efemerides = []; }
   renderShell();
@@ -162,6 +163,8 @@ function vistaPendiente() {
     <div class="login">
       <div class="login-marca"><div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div><h1>Acceso pendiente</h1></div>
       <p>Tu cuenta${state.perfil ? ` (<b>${esc(state.perfil.email)}</b>)` : ''} fue creada, pero un administrador debe asignarte un rol antes de que puedas ver la plataforma.</p>
+      ${state.errorPerfil ? `<div class="alerta error">No se pudo leer tu perfil: ${esc(state.errorPerfil)}</div>` : ''}
+      ${!state.perfil && !state.errorPerfil ? '<div class="alerta error">Tu cuenta no tiene perfil en la base de datos. Un administrador debe crearlo.</div>' : ''}
       <div class="demo-roles">
         <button class="btn" id="btn-reintentar">Volver a comprobar</button>
         <button class="btn btn-sec" id="btn-salir">Cerrar sesión</button>
