@@ -377,3 +377,18 @@ nav a.activo { background: var(--celeste); color: #fff; font-weight: 700; box-sh
 .form label.check { display: inline-flex; align-items: center; gap: .35rem; margin-right: 1.1rem; font-weight: 500; color: var(--texto); margin-bottom: .4rem; cursor: pointer; }
 .form label.check input { width: auto; margin: 0; }
 .enlace-abrir { display: inline-block; font-size: .85rem; margin: -.4rem 0 .6rem; }
+
+/* ---------- Redes ---------- */
+.redes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
+.red-card {
+  display: flex; flex-direction: column; align-items: center; gap: .35rem; text-align: center; text-decoration: none; color: var(--texto);
+  background: var(--blanco); border: 1px solid var(--borde); border-top: 5px solid var(--red); border-radius: var(--radio);
+  padding: 1.4rem 1rem 1.1rem; box-shadow: var(--sombra); transition: transform .12s, box-shadow .12s;
+}
+.red-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 40, 80, .12); }
+.red-logo { width: 64px; height: 64px; border-radius: 16px; background: var(--red); display: grid; place-items: center; margin-bottom: .3rem; }
+.red-logo svg { width: 34px; height: 34px; fill: #fff; }
+.red-nombre { font-weight: 800; font-size: 1.1rem; }
+.red-usuario { color: var(--texto-2); font-size: .9rem; }
+.redes-titulo { margin: 1.8rem 0 .9rem; font-size: 1.2rem; }
+.red-ir { margin-top: .5rem; font-size: .85rem; font-weight: 700; color: var(--azul); }
