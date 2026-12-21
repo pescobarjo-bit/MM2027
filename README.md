@@ -1,4 +1,4 @@
-# Plataforma de Contenidos — Mario Mesa
+# Plataforma de Contenidos — Mario Meza
 
 Plataforma web para el equipo de comunicaciones: efemérides, contenidos de la semana, calendario mensual, registro de actividades anteriores y gestión de usuarios con permisos.
 
