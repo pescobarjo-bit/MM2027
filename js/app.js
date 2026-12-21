@@ -409,13 +409,20 @@ function variacion(actual, antes) {
 
 function tarjetaRed(nombre, clase, d, rangos) {
   const t = d.totales;
+  if (!t) {
+    return `<div class="met-red ${clase}"><h3>${nombre} <small>${nf(d.publicaciones)} publicaciones</small></h3>
+      <div class="item-sub">No se pudieron leer los totales de ${nombre}.</div></div>`;
+  }
+  const comp = (k, campo, txt) => (t[k] && t.actual
+    ? `<div title="${esc(fechaRango(rangos[k]))}: ${nf(t[k][campo])}">${txt} ${variacion(t.actual[campo], t[k][campo])}</div>`
+    : `<div>${txt} <span class="var var-neutra">sin datos</span></div>`);
   const fila = (campo, titulo) => `
     <div class="met-total">
-      <div class="met-num">${nf(t.actual[campo])}</div>
+      <div class="met-num">${t.actual ? nf(t.actual[campo]) : '—'}</div>
       <div class="met-tit">${titulo}</div>
       <div class="met-comp">
-        <div title="${esc(fechaRango(rangos.mes_anterior))}: ${nf(t.mes_anterior[campo])}">vs mes anterior ${variacion(t.actual[campo], t.mes_anterior[campo])}</div>
-        <div title="${esc(fechaRango(rangos.anio_anterior))}: ${nf(t.anio_anterior[campo])}">vs año anterior ${variacion(t.actual[campo], t.anio_anterior[campo])}</div>
+        ${comp('mes_anterior', campo, 'vs mes anterior')}
+        ${comp('anio_anterior', campo, 'vs año anterior')}
       </div>
     </div>`;
   return `
@@ -450,7 +457,11 @@ async function pintarMetricas(cont, p, refrescar = false) {
   const desde = iso(p.ini);
   const titulo = `<h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>`;
   try {
-    const m = await state.db.metricas({ desde, hasta, refrescar });
+    // Si Windsor.ai no responde en 2 minutos, se avisa en vez de quedar cargando.
+    const m = await Promise.race([
+      state.db.metricas({ desde, hasta, refrescar }),
+      new Promise((_, no) => setTimeout(() => no(new Error('Windsor.ai no respondió en 2 minutos. Presiona Actualizar para reintentar.')), 120000)),
+    ]);
     if (!cont.isConnected) return;
     const r = m.rangos;
     cont.innerHTML = `
@@ -460,6 +471,7 @@ async function pintarMetricas(cont, p, refrescar = false) {
         <button class="btn-link" id="met-refrescar" title="Volver a consultar Windsor.ai">Actualizar</button>
       </div>
       ${m.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
+      ${(m.errores || []).length ? `<div class="alerta">Algunos datos no se pudieron leer: ${esc(m.errores.join(' · '))}</div>` : ''}
       <div class="met-redes">
         ${tarjetaRed('Facebook', 'met-fb', m.facebook, r)}
         ${tarjetaRed('Instagram', 'met-ig', m.instagram, r)}
@@ -477,7 +489,12 @@ async function pintarMetricas(cont, p, refrescar = false) {
     };
   } catch (e) {
     if (!cont.isConnected) return;
-    cont.innerHTML = `${titulo}<div class="alerta">No se pudieron cargar las métricas: ${esc(e.message)}</div>`;
+    cont.innerHTML = `${titulo}<div class="alerta">No se pudieron cargar las métricas: ${esc(e.message)}</div>
+      <button class="btn btn-sec" id="met-reintentar">Reintentar</button>`;
+    $('#met-reintentar', cont).onclick = () => {
+      cont.innerHTML = `${titulo}<div class="cargando">Consultando Windsor.ai…</div>`;
+      pintarMetricas(cont, p, true);
+    };
   }
 }
 
@@ -542,7 +559,7 @@ async function vistaInicio(v) {
 
   <section class="panel metricas" id="metricas">
     <h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>
-    <div class="cargando">Cargando métricas de Facebook e Instagram…</div>
+    <div class="cargando">Cargando métricas de Facebook e Instagram… La primera consulta puede tardar hasta un par de minutos.</div>
   </section>
 
   <div class="grid-2">

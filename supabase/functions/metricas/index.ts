@@ -20,6 +20,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const WINDSOR = 'https://connectors.windsor.ai';
 const CACHE_MS = 60 * 60 * 1000; // 1 hora
+const TIEMPO_MAX_MS = 100_000; // tiempo máximo por consulta a Windsor
 const cache = new Map<string, { vence: number; datos: unknown }>();
 
 const cors = (origin: string) => ({
@@ -38,7 +39,13 @@ async function windsor(conector: string, campos: string[], r: Rango): Promise<Fi
   const url = `${WINDSOR}/${conector}?` + new URLSearchParams({
     api_key: clave, date_from: r.desde, date_to: r.hasta, fields: campos.join(','),
   });
-  const res = await fetch(url);
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(TIEMPO_MAX_MS) });
+  } catch (e) {
+    if ((e as Error).name === 'TimeoutError') throw new Error(`Windsor.ai (${conector}) tardó más de ${TIEMPO_MAX_MS / 1000} segundos.`);
+    throw e;
+  }
   const txt = await res.text();
   let j: { data?: Fila[]; error?: string; message?: string } = {};
   try { j = JSON.parse(txt); } catch { /* respuesta no JSON */ }
@@ -66,14 +73,16 @@ const dentro = (f: string, r: Rango) => f >= r.desde && f <= r.hasta;
 const num = (x: unknown) => Number(x) || 0;
 
 // --- Armado -----------------------------------------------------------
-function totales(filas: Fila[], rangos: Record<string, Rango>, campoVistas: string, campoInter: string) {
-  const out: Record<string, { vistas: number; interacciones: number }> = {};
-  for (const [k, r] of Object.entries(rangos)) {
-    const sel = filas.filter((f) => dentro(String(f.date || ''), r));
-    out[k] = {
-      vistas: sel.reduce((t, f) => t + num(f[campoVistas]), 0),
-      interacciones: sel.reduce((t, f) => t + num(f[campoInter]), 0),
-    };
+// Suma las filas diarias de un período. Si ese período no se pudo leer, queda en null.
+function totales(partes: Record<string, Fila[] | null>, campoVistas: string, campoInter: string) {
+  const out: Record<string, { vistas: number; interacciones: number } | null> = {};
+  for (const [k, filas] of Object.entries(partes)) {
+    out[k] = filas
+      ? {
+        vistas: filas.reduce((t, f) => t + num(f[campoVistas]), 0),
+        interacciones: filas.reduce((t, f) => t + num(f[campoInter]), 0),
+      }
+      : null;
   }
   return out;
 }
@@ -89,18 +98,29 @@ const recorte = (s: unknown) => String(s || '').replace(/\s+/g, ' ').trim().slic
 
 async function calcular(actual: Rango) {
   const rangos = { actual, mes_anterior: mover(actual, -1), anio_anterior: mover(actual, -12) };
-  const todo = { desde: rangos.anio_anterior.desde, hasta: actual.hasta };
+  const errores: string[] = [];
+  const seguro = async (p: Promise<Fila[]>) => {
+    try { return await p; } catch (e) { errores.push((e as Error).message); return null; }
+  };
+  // Un pedido por período: consultas más chicas y más rápidas.
+  const diario = async (conector: string, campos: string[]) => {
+    const claves = Object.keys(rangos) as (keyof typeof rangos)[];
+    const partes = await Promise.all(claves.map((k) => seguro(windsor(conector, ['date', ...campos], rangos[k]))));
+    if (partes.every((x) => x === null)) return null;
+    return Object.fromEntries(claves.map((k, i) => [k, partes[i]])) as Record<string, Fila[] | null>;
+  };
 
   const [fbDia, igDia, fbPosts, igPosts] = await Promise.all([
-    windsor('facebook_organic', ['date', 'page_impressions', 'page_post_engagements'], todo),
-    windsor('instagram', ['date', 'views', 'total_interactions'], todo),
-    windsor('facebook_organic', ['post_id', 'post_created_time', 'post_message_oneline', 'permalink_url',
-      'post_engagements', 'post_impressions', 'full_picture'], actual),
-    windsor('instagram', ['media_id', 'timestamp', 'media_caption', 'media_permalink', 'media_type',
-      'media_engagement', 'media_views', 'media_thumbnail_url', 'media_url'], actual),
+    diario('facebook_organic', ['page_impressions', 'page_post_engagements']),
+    diario('instagram', ['views', 'total_interactions']),
+    seguro(windsor('facebook_organic', ['post_id', 'post_created_time', 'post_message_oneline', 'permalink_url',
+      'post_engagements', 'post_impressions', 'full_picture'], actual)),
+    seguro(windsor('instagram', ['media_id', 'timestamp', 'media_caption', 'media_permalink', 'media_type',
+      'media_engagement', 'media_views', 'media_thumbnail_url', 'media_url'], actual)),
   ]);
+  if (!fbDia && !igDia && !fbPosts && !igPosts) throw new Error(errores[0] || 'Windsor.ai no entregó datos.');
 
-  const fb: Publicacion[] = fbPosts.filter((p) => p.post_id).map((p) => ({
+  const fb: Publicacion[] = (fbPosts || []).filter((p) => p.post_id).map((p) => ({
     id: String(p.post_id),
     fecha: String(p.post_created_time || ''),
     texto: recorte(p.post_message_oneline),
@@ -111,7 +131,7 @@ async function calcular(actual: Rango) {
     interacciones: num(p.post_engagements),
   }));
   const TIPOS_IG: Record<string, string> = { REELS: 'Reel', CAROUSEL_ALBUM: 'Carrusel', IMAGE: 'Imagen', VIDEO: 'Video' };
-  const ig: Publicacion[] = igPosts.filter((p) => p.media_id).map((p) => ({
+  const ig: Publicacion[] = (igPosts || []).filter((p) => p.media_id).map((p) => ({
     id: String(p.media_id),
     fecha: String(p.timestamp || ''),
     texto: recorte(p.media_caption),
@@ -125,18 +145,19 @@ async function calcular(actual: Rango) {
   return {
     rangos,
     facebook: {
-      totales: totales(fbDia, rangos, 'page_impressions', 'page_post_engagements'),
+      totales: fbDia ? totales(fbDia, 'page_impressions', 'page_post_engagements') : null,
       publicaciones: fb.length,
       top_interacciones: top(fb, 'interacciones'),
       top_vistas: top(fb, 'vistas'),
     },
     instagram: {
-      totales: totales(igDia, rangos, 'views', 'total_interactions'),
+      totales: igDia ? totales(igDia, 'views', 'total_interactions') : null,
       publicaciones: ig.length,
       top_interacciones: top(ig, 'interacciones'),
       top_vistas: top(ig, 'vistas'),
     },
     actualizado: new Date().toISOString(),
+    errores,
   };
 }
 
@@ -162,7 +183,7 @@ Deno.serve(async (req) => {
     if (!refrescar && enCache && enCache.vence > Date.now()) return new Response(JSON.stringify(enCache.datos), { headers: h });
 
     const datos = await calcular({ desde, hasta });
-    cache.set(llave, { vence: Date.now() + CACHE_MS, datos });
+    if (!datos.errores.length) cache.set(llave, { vence: Date.now() + CACHE_MS, datos });
     return new Response(JSON.stringify(datos), { headers: h });
   } catch (e) {
     return new Response(JSON.stringify({ error: (e as Error).message }), { status: 400, headers: h });
