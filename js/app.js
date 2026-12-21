@@ -896,13 +896,19 @@ function abrirActividad(a, fechaInicial) {
   a = a || { tipo: 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
   const lectura = !puedeEditar();
   const canales = canalesDe(a);
+  // Un editor no elige el responsable de un contenido: queda él mismo
+  // (o se mantiene el que ya tenía el contenido, si lo está editando).
+  const miNombre = state.perfil.nombre || state.perfil.email;
+  const respFijo = state.perfil.rol === 'editor' ? ((!nuevo && a.tipo === 'contenido' && a.responsable) || miNombre) : null;
   // Opciones de "Responsable" según el tipo. Conserva un valor antiguo que no esté en la lista.
   const responsables = (tipo) => {
     const lista = tipo === 'contenido' ? CONFIG.TURNOS.map((t) => t.nombre) : CONFIG.DEPARTAMENTOS;
     return a.responsable && !lista.includes(a.responsable) && tipo === a.tipo ? [a.responsable, ...lista] : lista;
   };
-  const opcionesResp = (tipo) => `<option value="">— Seleccionar —</option>${responsables(tipo)
-    .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`;
+  const opcionesResp = (tipo) => (respFijo && tipo === 'contenido'
+    ? `<option selected>${esc(respFijo)}</option>`
+    : `<option value="">— Seleccionar —</option>${responsables(tipo)
+    .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`);
 
   abrirModal({
     titulo: nuevo ? 'Nueva actividad o contenido' : (lectura ? a.titulo : 'Editar'),
@@ -927,7 +933,8 @@ function abrirActividad(a, fechaInicial) {
         ${CONFIG.CANALES.map((c) => `<label class="check"><input type="checkbox" name="canal" value="${esc(c)}" ${canales.includes(c) ? 'checked' : ''}> ${esc(c)}</label>`).join('')}
       </fieldset>
       <label><span id="resp-etiqueta">${a.tipo === 'contenido' ? 'Responsable (funcionario)' : 'Responsable (departamento o unidad)'}</span>
-        <select name="responsable">${opcionesResp(a.tipo)}</select></label>
+        <select name="responsable">${opcionesResp(a.tipo)}</select>
+        <small id="resp-nota" class="item-sub" hidden>Como editor, el contenido queda a tu nombre.</small></label>
       <label>Descripción<textarea name="descripcion" rows="4">${esc(a.descripcion)}</textarea></label>
       <fieldset class="solo-contenido enlaces">
         <legend>Contenido publicado</legend>
@@ -939,6 +946,7 @@ function abrirActividad(a, fechaInicial) {
     onGuardar: (datos) => {
       const d = limpiar(datos);
       if (d.tipo === 'contenido') {
+        if (respFijo) d.responsable = respFijo;
         d.canal = $$('#modal-form [name=canal]:checked').map((x) => x.value).join(', ') || null;
       } else {
         d.canal = null;
@@ -956,6 +964,9 @@ function abrirActividad(a, fechaInicial) {
     $$('.solo-contenido', form).forEach((x) => { x.hidden = tipo !== 'contenido'; });
     $('#resp-etiqueta').textContent = tipo === 'contenido' ? 'Responsable (funcionario)' : 'Responsable (departamento o unidad)';
     if (cambio) form.responsable.innerHTML = opcionesResp(tipo);
+    const fijo = Boolean(respFijo) && tipo === 'contenido';
+    if (!lectura) form.responsable.disabled = fijo;
+    $('#resp-nota').hidden = !fijo;
   };
   ajustarTipo(false);
   form.tipo.addEventListener('change', () => ajustarTipo(true));
