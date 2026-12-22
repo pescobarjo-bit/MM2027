@@ -616,18 +616,18 @@ async function vistaInicio(v) {
   elegir(state.inicioPeriodo);
 }
 
-// Todo lo que depende del filtro de tiempo: totales, seguidores y métricas de redes.
+// Todo lo que depende del filtro de tiempo: totales, métricas de redes y seguidores, en ese orden.
 async function pintarPeriodo(cont, p) {
   const futuro = p.ini > hoy();
   cont.innerHTML = `
   <section class="stats stats-4">${['Actividades', 'Actividades realizadas', 'Contenidos', 'Contenidos publicados'].map((t) =>
     `<div class="stat"><span class="stat-n">–</span><span class="stat-t">${t}</span></div>`).join('')}</section>
   ${futuro ? `<section class="panel"><h2>Redes sociales <small>${p.sub}</small></h2>${vacio(`Aún no hay datos de redes: este período comienza el ${fechaLarga(iso(p.ini)).toLowerCase()}.`)}</section>` : `
-  <section class="panel metricas" id="seguidores"></section>
   <section class="panel metricas" id="metricas">
     <h2>Redes sociales <small>${p.sub}</small></h2>
     <div class="cargando">Cargando métricas de Facebook e Instagram… La primera consulta puede tardar hasta un par de minutos.</div>
-  </section>`}`;
+  </section>
+  <section class="panel metricas" id="seguidores"></section>`}`;
   if (!futuro) {
     pintarSeguidores($('#seguidores', cont), p);
     pintarMetricas($('#metricas', cont), p);
