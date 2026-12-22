@@ -9,16 +9,17 @@ create extension if not exists pgcrypto;
 -- PERFILES (un perfil por usuario de Supabase Auth)
 -- Roles:
 --   pendiente : se registró, espera aprobación. No ve nada.
---   lector    : ve todo, no edita.
---   editor    : ve y crea/edita/elimina actividades y efemérides.
---   admin     : todo lo anterior + gestiona usuarios y roles.
+--   lector    : consulta, no edita.
+--   editor    : consulta y gestiona contenidos y material.
+--   admin     : todo lo anterior + actividades, efemérides, turnos, usuarios y roles.
+--   sin_acceso: un administrador le quitó el acceso. No ve nada y se puede revertir.
 -- ---------------------------------------------------------------------
 create table if not exists public.perfiles (
   id         uuid primary key references auth.users(id) on delete cascade,
   email      text not null,
   nombre     text,
   rol        text not null default 'pendiente'
-             check (rol in ('pendiente', 'lector', 'editor', 'admin')),
+             check (rol in ('pendiente', 'lector', 'editor', 'admin', 'sin_acceso')),
   creado_en  timestamptz not null default now()
 );
 

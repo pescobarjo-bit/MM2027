@@ -9,7 +9,7 @@ import { REDES, CANALES_DIFUSION } from './redes.js';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
   'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const ROLES = { pendiente: 'Pendiente', lector: 'Lector', editor: 'Editor', admin: 'Administrador' };
+const ROLES = { pendiente: 'Pendiente', lector: 'Lector', editor: 'Editor', admin: 'Administrador', sin_acceso: 'Sin acceso' };
 const ESTADOS = {
   planificada: 'Planificada', realizada: 'Realizada', publicada: 'Publicada',
   suspendida: 'Suspendida', cancelada: 'Cancelada',
@@ -76,6 +76,7 @@ const state = {
 };
 const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
 const esAdmin = () => state.perfil?.rol === 'admin';
+const puedeEntrar = () => ['lector', 'editor', 'admin'].includes(state.perfil?.rol);
 // El Lector no ve el Repositorio ni su material, ni los feriados legales, y no exporta a CSV.
 // Las mismas reglas están en RLS (supabase/permisos_por_rol.sql).
 const veRepositorio = () => puedeEditar();
@@ -163,9 +164,10 @@ async function cargarSesion() {
   const s = await state.db.sesion();
   state.uid = s?.user?.id ?? null;
   if (!s) { state.perfil = null; return vistaLogin(); }
+  if (state.db.recuperando) return vistaNuevaClave();
   state.errorPerfil = null;
   try { state.perfil = await state.db.miPerfil(); } catch (e) { state.perfil = null; state.errorPerfil = e.message; }
-  if (!state.perfil || state.perfil.rol === 'pendiente') return vistaPendiente();
+  if (!puedeEntrar()) return vistaPendiente();
   try { state.efemerides = await state.db.listarEfemerides(); } catch { state.efemerides = []; }
   renderShell();
   router();
@@ -192,6 +194,7 @@ function vistaLogin(modo = 'entrar') {
           <button class="btn btn-sec" data-demo="editor">Editor</button>
           <button class="btn btn-sec" data-demo="lector">Lector</button>
         </div>` : `
+        ${state.db.enlaceVencido ? '<div class="alerta error">El enlace venció o ya se usó. Pide uno nuevo con <b>Olvidé mi contraseña</b>.</div>' : ''}
         <form id="form-login" class="form">
           ${modo === 'registro' ? '<label>Nombre<input name="nombre" required autocomplete="name"></label>' : ''}
           <label>Correo<input name="email" type="email" required autocomplete="email"></label>
@@ -234,12 +237,46 @@ function vistaLogin(modo = 'entrar') {
   });
 }
 
-function vistaPendiente() {
+// Se muestra al volver desde el enlace de "Olvidé mi contraseña".
+function vistaNuevaClave() {
   app.innerHTML = `
   <div class="centro">
     <div class="login">
-      <div class="login-marca"><div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div><h1>Acceso pendiente</h1></div>
-      <p>Tu cuenta${state.perfil ? ` (<b>${esc(state.perfil.email)}</b>)` : ''} fue creada, pero un administrador debe asignarte un rol antes de que puedas ver la plataforma.</p>
+      <div class="login-marca"><div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div><h1>Contraseña nueva</h1><p>Escríbela dos veces para confirmarla</p></div>
+      <form id="form-clave" class="form">
+        <label>Contraseña nueva<input name="clave" type="password" minlength="6" required autocomplete="new-password"><small class="item-sub">Mínimo 6 caracteres</small></label>
+        <label>Repetir contraseña<input name="repetida" type="password" minlength="6" required autocomplete="new-password"></label>
+        <button class="btn btn-bloque" type="submit">Guardar contraseña</button>
+      </form>
+    </div>
+  </div>`;
+  $('#form-clave').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (f.clave !== f.repetida) return toast('Las contraseñas no coinciden.', 'error');
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      await state.db.cambiarClave(f.clave);
+      state.db.recuperando = false;
+      toast('Contraseña guardada.');
+      await cargarSesion();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  });
+}
+
+function vistaPendiente() {
+  const sinAcceso = state.perfil?.rol === 'sin_acceso';
+  app.innerHTML = `
+  <div class="centro">
+    <div class="login">
+      <div class="login-marca"><div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div><h1>${sinAcceso ? 'Sin acceso' : 'Acceso pendiente'}</h1></div>
+      <p>Tu cuenta${state.perfil ? ` (<b>${esc(state.perfil.email)}</b>)` : ''} ${sinAcceso
+        ? 'ya no tiene acceso a la plataforma. Si crees que es un error, avisa al administrador.'
+        : 'fue creada, pero un administrador debe asignarte un rol antes de que puedas ver la plataforma.'}</p>
       ${state.errorPerfil ? `<div class="alerta error">No se pudo leer tu perfil: ${esc(state.errorPerfil)}</div>` : ''}
       ${!state.perfil && !state.errorPerfil ? '<div class="alerta error">Tu cuenta no tiene perfil en la base de datos. Un administrador debe crearlo.</div>' : ''}
       <div class="demo-roles">
@@ -334,7 +371,7 @@ function renderShell() {
 }
 
 async function router() {
-  if (!state.perfil || state.perfil.rol === 'pendiente') return;
+  if (!puedeEntrar() || state.db.recuperando) return;
   const vista = $('#vista');
   if (!vista) return;
   let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
@@ -1234,7 +1271,8 @@ async function vistaUsuarios(v) {
     <div><b>Administrador</b> Todo, incluidos usuarios, actividades, turnos, feriados legales y efemérides.</div>
     <div><b>Editor</b> Ve todo, salvo los usuarios. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides ni turnos.</div>
     <div><b>Lector</b> Ve el Dashboard, el calendario, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el Repositorio ni los feriados legales.</div>
-    <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
+    <div><b>Pendiente</b> Solicitó acceso y espera que le asignes un rol.</div>
+    <div><b>Sin acceso</b> No puede ver nada. Para devolverle el acceso, asígnale otro rol.</div>
   </div>
   <div class="tabla-wrap"><table class="tabla">
     <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Registro</th><th></th></tr></thead>
@@ -1245,7 +1283,7 @@ async function vistaUsuarios(v) {
         <td>${esc(p.email)}</td>
         <td><select data-rol="${p.id}" ${yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${opciones(ROLES, p.rol)}</select></td>
         <td class="nowrap">${p.creado_en ? new Date(p.creado_en).toLocaleDateString('es-CL') : ''}</td>
-        <td>${yo ? '' : `<button class="btn-link peligro" data-quitar="${p.id}">Quitar acceso</button>`}</td>
+        <td>${yo || p.rol === 'sin_acceso' ? '' : `<button class="btn-link peligro" data-quitar="${p.id}">Quitar acceso</button>`}</td>
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
@@ -1258,9 +1296,9 @@ async function vistaUsuarios(v) {
     } catch (e) { toast(e.message, 'error'); }
   }));
   $$('[data-quitar]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('¿Quitar el acceso a este usuario? Su perfil se eliminará de la plataforma.')) return;
+    if (!confirm('¿Quitar el acceso a este usuario? Podrás devolvérselo cambiando su rol.')) return;
     try {
-      await state.db.eliminarPerfil(b.dataset.quitar);
+      await state.db.actualizarRol(b.dataset.quitar, 'sin_acceso');
       toast('Acceso quitado.');
       router();
     } catch (e) { toast(e.message, 'error'); }
