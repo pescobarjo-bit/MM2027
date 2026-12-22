@@ -1135,64 +1135,53 @@ async function completarMiniaturas(mes, lista) {
   }
 }
 
-// Botón "Actualizar" de Contenidos: trae desde Facebook e Instagram lo publicado en el año en curso.
-// Va mes por mes, del más reciente al más antiguo, y sigue aunque se cambie de sección.
-const MESES_A_LA_VEZ = 2;
-const actualizacion = { activa: false, listos: 0, total: 0, resultado: null };
+// Botón "Actualizar" de Contenidos: trae desde Facebook e Instagram lo publicado en los últimos 7 días,
+// contando hoy. Sigue aunque se cambie de sección.
+const DIAS_ACTUALIZAR = 7;
+const actualizacion = { activa: false, resultado: null, error: '' };
 
 function pintarActualizacion() {
-  const { activa, listos, total, resultado: r } = actualizacion;
+  const { activa, resultado: r, error } = actualizacion;
   const btn = $('#btn-actualizar');
   if (btn) {
     btn.disabled = activa;
-    btn.textContent = activa ? `Actualizando ${listos} de ${total} meses` : 'Actualizar';
+    btn.textContent = activa ? 'Actualizando' : 'Actualizar';
   }
   const caja = $('#act-resultado');
   if (!caja) return;
-  caja.hidden = !activa && !r;
+  caja.hidden = !activa && !r && !error;
   if (activa) {
-    caja.innerHTML = '<p>Buscando publicaciones de este año en Facebook e Instagram. Puede tardar varios minutos: no cierres ni recargues la página.</p>';
+    caja.innerHTML = `<p>Buscando publicaciones de los últimos ${DIAS_ACTUALIZAR} días en Facebook e Instagram. Puede tardar un par de minutos: no cierres ni recargues la página.</p>`;
+    return;
+  }
+  if (error) {
+    caja.innerHTML = `<p class="act-falla">No se pudo actualizar. ${esc(error)} Presiona Actualizar para intentarlo de nuevo.</p>`;
     return;
   }
   if (!r) return;
   const n = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
   caja.innerHTML = `
-    <p><b>${r.nuevos || r.completados ? `${n(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${n(r.completados, 'completado', 'completados')}.`
-      : r.fallas.length ? 'No se agregaron contenidos.' : 'Todo está al día.'}</b></p>
-    ${r.fallas.length ? `<p class="act-falla">No se pudo leer: ${esc(r.fallas.map((x) => MESES[x.mes]).join(', '))}. Presiona Actualizar para intentarlo de nuevo. <small>${esc(r.fallas[0].msg)}</small></p>` : ''}
+    <p><b>Últimos ${DIAS_ACTUALIZAR} días: ${r.nuevos || r.completados
+      ? `${n(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${n(r.completados, 'completado', 'completados')}.` : 'todo está al día.'}</b></p>
     ${r.dudosos.length ? `<details><summary>${n(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
       <ul>${r.dudosos.map((x) => `<li>${fechaCorta(x.fecha)} · <a href="${esc(x.enlace)}" target="_blank" rel="noopener">${esc(x.titulo)}</a></li>`).join('')}</ul></details>` : ''}`;
 }
 
 async function actualizarContenidos() {
   if (actualizacion.activa || !puedeEditarTipo('contenido')) return;
-  const h = hoy();
-  const meses = Array.from({ length: h.getMonth() + 1 }, (_, i) => h.getMonth() - i);
-  const r = { nuevos: 0, completados: 0, dudosos: [], fallas: [] };
-  Object.assign(actualizacion, { activa: true, listos: 0, total: meses.length, resultado: null });
+  Object.assign(actualizacion, { activa: true, resultado: null, error: '' });
   pintarActualizacion();
-  const trabajar = async () => {
-    for (let m = meses.shift(); m !== undefined; m = meses.shift()) {
-      const fin = new Date(h.getFullYear(), m + 1, 0);
-      try {
-        const x = await state.db.actualizarContenidos({ desde: iso(new Date(h.getFullYear(), m, 1)), hasta: iso(fin > h ? h : fin) });
-        r.nuevos += x.nuevos;
-        r.completados += x.completados;
-        r.dudosos.push(...x.dudosos);
-      } catch (e) {
-        r.fallas.push({ mes: m, msg: e.message });
-      }
-      actualizacion.listos += 1;
-      pintarActualizacion();
-    }
-  };
-  await Promise.all(Array.from({ length: MESES_A_LA_VEZ }, trabajar));
-  r.dudosos.sort((a, b) => b.fecha.localeCompare(a.fecha));
-  r.fallas.sort((a, b) => a.mes - b.mes);
-  Object.assign(actualizacion, { activa: false, resultado: r });
-  mesesBuscados.clear(); // las publicaciones nuevas aún no tienen imagen
+  try {
+    const r = await state.db.actualizarContenidos({ desde: iso(sumar(hoy(), 1 - DIAS_ACTUALIZAR)), hasta: iso(hoy()) });
+    r.dudosos.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    actualizacion.resultado = r;
+    mesesBuscados.clear(); // las publicaciones nuevas aún no tienen imagen
+  } catch (e) {
+    actualizacion.error = e.message;
+  }
+  actualizacion.activa = false;
   // Si hay una ficha abierta no se redibuja, para no perder lo que se está escribiendo.
-  if (location.hash.startsWith('#/contenidos') && !$('.modal')) router();
+  if (location.hash.startsWith('#/contenidos') && $('#modal').hidden) router();
   else pintarActualizacion();
 }
 
@@ -1300,7 +1289,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     <div class="cab-acciones">
       ${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}
       ${puedeEditarTipo(tipo) ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
-      ${esCont && puedeEditarTipo(tipo) ? '<button class="btn btn-verde" id="btn-actualizar" title="Traer lo publicado este año en Facebook e Instagram">Actualizar</button>' : ''}
+      ${esCont && puedeEditarTipo(tipo) ? '<button class="btn btn-verde" id="btn-actualizar" title="Traer lo publicado en los últimos 7 días en Facebook e Instagram">Actualizar</button>' : ''}
     </div>
   </header>
   ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
