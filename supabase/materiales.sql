@@ -27,7 +27,7 @@ alter table public.materiales enable row level security;
 drop policy if exists materiales_ver on public.materiales;
 create policy materiales_ver on public.materiales
   for select to authenticated
-  using (public.mi_rol() in ('lector', 'editor', 'admin'));
+  using (public.mi_rol() in ('editor', 'admin'));
 
 drop policy if exists materiales_crear on public.materiales;
 create policy materiales_crear on public.materiales

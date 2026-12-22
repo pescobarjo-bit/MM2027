@@ -26,7 +26,7 @@ alter table public.feriados_legales enable row level security;
 drop policy if exists feriados_legales_ver on public.feriados_legales;
 create policy feriados_legales_ver on public.feriados_legales
   for select to authenticated
-  using (public.mi_rol() in ('lector', 'editor', 'admin'));
+  using (public.mi_rol() in ('editor', 'admin'));
 
 drop policy if exists feriados_legales_crear on public.feriados_legales;
 create policy feriados_legales_crear on public.feriados_legales

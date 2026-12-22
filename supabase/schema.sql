@@ -152,18 +152,18 @@ create policy actividades_ver on public.actividades
 drop policy if exists actividades_crear on public.actividades;
 create policy actividades_crear on public.actividades
   for insert to authenticated
-  with check (public.mi_rol() in ('editor', 'admin'));
+  with check (public.mi_rol() = 'admin' or (public.mi_rol() = 'editor' and tipo = 'contenido'));
 
 drop policy if exists actividades_editar on public.actividades;
 create policy actividades_editar on public.actividades
   for update to authenticated
-  using (public.mi_rol() in ('editor', 'admin'))
-  with check (public.mi_rol() in ('editor', 'admin'));
+  using (public.mi_rol() = 'admin' or (public.mi_rol() = 'editor' and tipo = 'contenido'))
+  with check (public.mi_rol() = 'admin' or (public.mi_rol() = 'editor' and tipo = 'contenido'));
 
 drop policy if exists actividades_borrar on public.actividades;
 create policy actividades_borrar on public.actividades
   for delete to authenticated
-  using (public.mi_rol() in ('editor', 'admin'));
+  using (public.mi_rol() = 'admin' or (public.mi_rol() = 'editor' and tipo = 'contenido'));
 
 -- Efemérides: mismas reglas.
 drop policy if exists efemerides_ver on public.efemerides;
@@ -174,18 +174,18 @@ create policy efemerides_ver on public.efemerides
 drop policy if exists efemerides_crear on public.efemerides;
 create policy efemerides_crear on public.efemerides
   for insert to authenticated
-  with check (public.mi_rol() in ('editor', 'admin'));
+  with check (public.mi_rol() = 'admin');
 
 drop policy if exists efemerides_editar on public.efemerides;
 create policy efemerides_editar on public.efemerides
   for update to authenticated
-  using (public.mi_rol() in ('editor', 'admin'))
-  with check (public.mi_rol() in ('editor', 'admin'));
+  using (public.mi_rol() = 'admin')
+  with check (public.mi_rol() = 'admin');
 
 drop policy if exists efemerides_borrar on public.efemerides;
 create policy efemerides_borrar on public.efemerides
   for delete to authenticated
-  using (public.mi_rol() in ('editor', 'admin'));
+  using (public.mi_rol() = 'admin');
 
 
 -- ---------------------------------------------------------------------

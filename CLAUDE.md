@@ -58,6 +58,7 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - El responsable de una actividad es un departamento o «Externo», nunca un funcionario de comunicaciones (`responsableDe`).
 - Íconos: de línea, con `icono('nombre')` de `app.js`. No usar emojis. Los contenidos llevan el ícono `contenido`; las actividades no llevan ícono.
 - Permisos en la interfaz con `puedeEditar()` / `esAdmin()`, pero la regla real siempre está en RLS.
+- Permisos acordados con Pablo (`supabase/permisos_por_rol.sql`): el Lector no ve el Repositorio, su material ni los feriados legales, y no exporta a CSV. El Editor crea, edita y elimina contenidos; las actividades solo las ve, pero puede subirles material. Las actividades, las efemérides, los turnos, los feriados legales y los usuarios los gestiona solo el Administrador.
 
 ## Cómo probar
 
