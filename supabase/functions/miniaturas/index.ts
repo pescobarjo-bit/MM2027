@@ -220,7 +220,7 @@ async function atender(req: Request): Promise<{ estado: number; cuerpo: unknown 
       break;
     }
     // Sin publicación que coincida y con ambas redes leídas: no se vuelve a buscar.
-    if (!archivo && !urls.length && !errores.length && c.fecha <= limite) archivo = '';
+    if (!archivo && !urls.length && !errores.length && publicaciones.length && c.fecha <= limite) archivo = '';
     if (archivo === null) { fallidos.push(c.id); return; }
     const { error: e } = await db.from('actividades').update({ miniatura: archivo }).eq('id', c.id);
     if (e) { errores.push(e.message); fallidos.push(c.id); return; }
