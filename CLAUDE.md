@@ -52,6 +52,8 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - Fechas locales con los helpers de `app.js` (`iso`, `parse`, `hoy`, `lunes`, `sumar`). No usar `toISOString()` para fechas del calendario, porque desfasa el día por la zona horaria de Chile.
 - Feriados: rectángulo rojo en todos los calendarios (`feriadoTag`). Turnos: azul (Pablo Escobar), amarillo (Manuel Cerda), verde (Mauricio Salazar), gris (`otro`, con nombre libre).
 - Diseño: la franja o el borde de color se usa **solo para los turnos**. Etiquetas en gris (`--neutro`), rojo solo para feriados, canceladas y errores, y azul `--azul` para acciones. Espacios en múltiplos de 4 px; letra de 12, 13, 14, 15, 16, 20 y 28 px (10 px solo dentro de las celdas de Turnos).
+- Estados de una actividad: van en recuadro. `planificada` se muestra como «Programada» (gris) y pasa sola a «Realizada» (verde, letras blancas) a las 2 horas de su inicio, o al terminar el día si no tiene hora. Se calcula al leer (`cachear`), no se escribe en la base de datos. Los contenidos no cambian solos.
+- El responsable de una actividad es un departamento o «Externo», nunca un funcionario de comunicaciones (`responsableDe`).
 - Íconos: de línea, con `icono('nombre')` de `app.js`. No usar emojis. Los contenidos llevan el ícono `contenido`; las actividades no llevan ícono.
 - Permisos en la interfaz con `puedeEditar()` / `esAdmin()`, pero la regla real siempre está en RLS.
 
