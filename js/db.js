@@ -145,8 +145,11 @@ async function crearSupabase(cfg) {
     // Dirección pública de una miniatura guardada en Supabase Storage.
     urlMiniatura(archivo) { return sb.storage.from('miniaturas').getPublicUrl(archivo).data.publicUrl; },
     // Busca las imágenes que falten en un período (función "miniaturas"): { miniaturas, fallidos, pendientes, errores }.
-    async buscarMiniaturas({ desde, hasta, omitir = [] }) {
-      const { data, error } = await sb.functions.invoke('miniaturas', { body: { desde, hasta, omitir } });
+    buscarMiniaturas({ desde, hasta, omitir = [] }) { return this.miniaturas({ desde, hasta, omitir }); },
+    // Registra las publicaciones que falten en un período (máximo 31 días): { nuevos, completados, dudosos: [{ fecha, titulo, enlace }] }.
+    actualizarContenidos({ desde, hasta }) { return this.miniaturas({ accion: 'contenidos', desde, hasta }); },
+    async miniaturas(body) {
+      const { data, error } = await sb.functions.invoke('miniaturas', { body });
       if (error) {
         let msg = error.message;
         try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
@@ -274,6 +277,7 @@ function crearDemo() {
     // En demo no hay función: la miniatura es una dirección de imagen o nada.
     urlMiniatura(archivo) { return archivo; },
     async buscarMiniaturas() { return { miniaturas: {}, fallidos: [], pendientes: 0, errores: [] }; },
+    async actualizarContenidos() { return { nuevos: 0, completados: 0, dudosos: [] }; },
 
     async listarEfemerides() {
       return [...datos.efemerides].sort((a, b) => a.mes - b.mes || a.dia - b.dia);

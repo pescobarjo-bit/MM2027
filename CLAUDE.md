@@ -20,7 +20,7 @@ Plataforma interna del equipo de comunicaciones del Alcalde Mario Meza (Linares,
 | `supabase/*.sql` | Esquema, permisos y cargas de datos. Pablo los ejecuta en el SQL Editor. |
 | `supabase/functions/drive` | Edge Function: sube material a Google Drive (secretos `GOOGLE_*`). |
 | `supabase/functions/metricas` | Edge Function: métricas y seguidores por día de Facebook e Instagram desde Windsor.ai (secreto `WINDSOR_API_KEY`). Guarda el historial de Instagram en `seguidores_diarios`. |
-| `supabase/functions/miniaturas` | Edge Function: copia a Supabase Storage la imagen de cada contenido publicado (Windsor.ai, secreto `WINDSOR_API_KEY`). |
+| `supabase/functions/miniaturas` | Edge Function: copia a Supabase Storage la imagen de cada contenido publicado (Windsor.ai, secreto `WINDSOR_API_KEY`). Con `accion: 'contenidos'` registra las publicaciones que falten (botón «Actualizar» de Contenidos). |
 | `docs/` | Guías paso a paso para Pablo (Drive, métricas, miniaturas). |
 | `privacidad.html` | Política de privacidad (la exige la pantalla de consentimiento de Google). |
 
@@ -56,6 +56,7 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - Estados de una actividad: van en recuadro. `planificada` se muestra como «Programada» (gris) y pasa sola a «Realizada» (verde, letras blancas) a las 2 horas de su inicio, o al terminar el día si no tiene hora. Se calcula al leer (`cachear`), no se escribe en la base de datos. Los contenidos no cambian solos.
 - Dashboard (ruta `#/inicio`): es solo de consulta. No lleva botones para crear, y las fichas se abren en solo lectura (`data-consulta`). Primero va la agenda de la semana en curso; los filtros (`PERIODOS_DASH`) mueven lo que está debajo: totales, métricas de redes y, al final, seguidores por día. No muestra efemérides.
 - Contenidos (ruta `#/contenidos`): abre en calendario por mes (`calendarioContenidos`), con el logo de cada red en su color; la vista «Lista» conserva la tabla. El calendario lee el año completo para mostrar cuántos contenidos hay en cada mes. Al presionar un día o un contenido se abre `abrirDiaContenidos`, de lectura, con los enlaces a cada red y una miniatura cuadrada a la derecha. Al abrir un mes, `completarMiniaturas` trae las que falten (solo editor y admin). `actividades.miniatura`: `null` sin buscar, `''` no encontrada.
+- Botón «Actualizar» de Contenidos (`actualizarContenidos`, verde `--verde`): recorre el año en curso mes por mes. Agrega lo que falta y completa solo campos vacíos; un programado que ya está en la red pasa a publicado. Ante la duda no agrega: devuelve la publicación en `dudosos`. Escribe con la sesión del usuario (RLS), no con la clave de servicio.
 - Gráficos: SVG propio, sin librerías (`graficoSeguidores`). Un gráfico por red, línea azul, globo al pasar el cursor y tabla con los mismos datos. Lo estimado va punteado y con ≈.
 - El responsable de una actividad es un departamento o «Externo», nunca un funcionario de comunicaciones (`responsableDe`).
 - Íconos: de línea, con `icono('nombre')` de `app.js`. No usar emojis. Los contenidos llevan el ícono `contenido`; las actividades no llevan ícono.
