@@ -588,4 +588,5 @@ nav a.activo { background: var(--azul-osc); }
 .act-resultado p + p, .act-resultado details { margin-top: 8px; }
 .act-resultado summary { cursor: pointer; }
 .act-resultado ul { margin: 8px 0 0; padding-left: 20px; max-height: 240px; overflow: auto; }
+.act-dia { margin: 8px 0 0; }
 .act-falla { color: var(--rojo); }
