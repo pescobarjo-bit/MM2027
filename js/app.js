@@ -1136,22 +1136,29 @@ async function completarMiniaturas(mes, lista) {
 }
 
 // Botón "Actualizar" de Contenidos: trae desde Facebook e Instagram lo publicado en los últimos 7 días,
-// contando hoy. Sigue aunque se cambie de sección.
+// contando hoy. Sigue aunque se cambie de sección. En la ventana de un día hace lo mismo solo con ese día.
 const DIAS_ACTUALIZAR = 7;
-const actualizacion = { activa: false, resultado: null, error: '' };
+// "dia": fecha que se actualiza desde su ventana; vacío = últimos días.
+const actualizacion = { activa: false, dia: '', resultado: null, error: '' };
+let mostrarDia = null; // vuelve a abrir la ventana de un día con los datos ya leídos por la vista
+const cuantos = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
+const resumenActualizacion = (r) => (r.nuevos || r.completados
+  ? `${cuantos(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${cuantos(r.completados, 'completado', 'completados')}.` : 'todo está al día.');
 
 function pintarActualizacion() {
-  const { activa, resultado: r, error } = actualizacion;
-  const btn = $('#btn-actualizar');
-  if (btn) {
+  const { activa, dia, resultado: r, error } = actualizacion;
+  $$('#btn-actualizar, #btn-actualizar-dia').forEach((btn) => {
     btn.disabled = activa;
     btn.textContent = activa ? 'Actualizando' : 'Actualizar';
-  }
-  const caja = $('#act-resultado');
+  });
+  // El aviso va donde se presionó el botón: la página o la ventana de ese día.
+  const cajaDia = $('#act-dia');
+  [$('#act-resultado'), cajaDia].forEach((x) => { if (x) x.hidden = true; });
+  const caja = dia ? (cajaDia?.dataset.fecha === dia ? cajaDia : null) : $('#act-resultado');
   if (!caja) return;
   caja.hidden = !activa && !r && !error;
   if (activa) {
-    caja.innerHTML = `<p>Buscando publicaciones de los últimos ${DIAS_ACTUALIZAR} días en Facebook e Instagram. Puede tardar un par de minutos: no cierres ni recargues la página.</p>`;
+    caja.innerHTML = `<p>Buscando publicaciones de ${dia ? 'este día' : `los últimos ${DIAS_ACTUALIZAR} días`} en Facebook e Instagram. Puede tardar un par de minutos: no cierres ni recargues la página.</p>`;
     return;
   }
   if (error) {
@@ -1159,20 +1166,21 @@ function pintarActualizacion() {
     return;
   }
   if (!r) return;
-  const n = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
   caja.innerHTML = `
-    <p><b>Últimos ${DIAS_ACTUALIZAR} días: ${r.nuevos || r.completados
-      ? `${n(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${n(r.completados, 'completado', 'completados')}.` : 'todo está al día.'}</b></p>
-    ${r.dudosos.length ? `<details><summary>${n(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
+    <p><b>${dia ? fechaCorta(dia) : `Últimos ${DIAS_ACTUALIZAR} días`}: ${resumenActualizacion(r)}</b></p>
+    ${r.dudosos.length ? `<details><summary>${cuantos(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
       <ul>${r.dudosos.map((x) => `<li>${fechaCorta(x.fecha)} · <a href="${esc(x.enlace)}" target="_blank" rel="noopener">${esc(x.titulo)}</a></li>`).join('')}</ul></details>` : ''}`;
 }
 
-async function actualizarContenidos() {
+async function actualizarContenidos(dia = '') {
   if (actualizacion.activa || !puedeEditarTipo('contenido')) return;
-  Object.assign(actualizacion, { activa: true, resultado: null, error: '' });
+  Object.assign(actualizacion, { activa: true, dia, resultado: null, error: '' });
   pintarActualizacion();
+  const hasta = iso(hoy());
   try {
-    const r = await state.db.actualizarContenidos({ desde: iso(sumar(hoy(), 1 - DIAS_ACTUALIZAR)), hasta: iso(hoy()) });
+    // Un día futuro aún no tiene publicaciones en las redes: solo se vuelven a leer los contenidos registrados.
+    const r = dia > hasta ? { nuevos: 0, completados: 0, dudosos: [] }
+      : await state.db.actualizarContenidos(dia ? { desde: dia, hasta: dia } : { desde: iso(sumar(hoy(), 1 - DIAS_ACTUALIZAR)), hasta });
     r.dudosos.sort((a, b) => b.fecha.localeCompare(a.fecha));
     actualizacion.resultado = r;
     mesesBuscados.clear(); // las publicaciones nuevas aún no tienen imagen
@@ -1180,9 +1188,20 @@ async function actualizarContenidos() {
     actualizacion.error = e.message;
   }
   actualizacion.activa = false;
+  const { resultado, error } = actualizacion;
+  const diaAbierto = () => Boolean(dia) && $('#act-dia')?.dataset.fecha === dia;
+  if (dia && !diaAbierto()) {
+    if (error) toast(`No se pudo actualizar el ${fechaCorta(dia)}. ${error}`, 'error');
+    else toast(`${fechaCorta(dia)}: ${resumenActualizacion(resultado)}`);
+  }
   // Si hay una ficha abierta no se redibuja, para no perder lo que se está escribiendo.
-  if (location.hash.startsWith('#/contenidos') && $('#modal').hidden) router();
-  else pintarActualizacion();
+  const redibujar = location.hash.startsWith('#/contenidos') && ($('#modal').hidden || (diaAbierto() && !error));
+  if (!redibujar) { pintarActualizacion(); return; }
+  await router();
+  if (!diaAbierto() || !mostrarDia) return;
+  mostrarDia(dia);
+  $('#btn-actualizar-dia').focus();
+  $('#act-dia').scrollIntoView({ block: 'nearest' });
 }
 
 // Ventana de lectura con los contenidos de un día. "elegido": id del que se presionó.
@@ -1217,9 +1236,13 @@ function abrirDiaContenidos(fecha, lista, elegido, drive) {
     cuerpo: `
       ${fer ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(fer))}</b></div>` : ''}
       ${lista.length ? lista.map(ficha).join('') : vacio('Sin contenidos este día')}
-      ${puede ? '<button type="button" class="btn btn-bloque" data-nuevo-cont>+ Agregar contenido en este día</button>' : ''}`,
+      ${puede ? '<button type="button" class="btn btn-bloque" data-nuevo-cont>+ Agregar contenido en este día</button>' : ''}
+      ${puede ? `<button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en Facebook e Instagram">Actualizar</button>
+      <div class="act-resultado act-dia" id="act-dia" data-fecha="${fecha}" role="status" hidden></div>` : ''}`,
   });
+  pintarActualizacion();
   const form = $('#modal-form');
+  $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarContenidos(fecha));
   form.addEventListener('click', (e) => {
     const t = e.target.closest('[data-texto]');
     if (t) {
@@ -1311,7 +1334,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
 
   if (esCont) {
     pintarActualizacion();
-    $('#btn-actualizar')?.addEventListener('click', actualizarContenidos);
+    $('#btn-actualizar')?.addEventListener('click', () => actualizarContenidos());
   }
 
   const filtrar = () => {
@@ -1374,6 +1397,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
   $$('[data-vista-cont]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaCont; router(); }));
+  mostrarDia = enCal ? (dia, elegido) => abrirDiaContenidos(dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
   if (enCal) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
@@ -1383,7 +1407,10 @@ async function vistaHistorico(v, tipo = 'actividad') {
       return $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus();
     }
     const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont;
-    if (dia) abrirDiaContenidos(dia, filtrar().filter((a) => a.fecha === dia), e.target.closest('[data-cont]')?.dataset.cont, drive);
+    if (!dia) return;
+    // El aviso de una actualización anterior no se repite al volver a abrir un día.
+    if (actualizacion.dia && !actualizacion.activa) Object.assign(actualizacion, { dia: '', resultado: null, error: '' });
+    mostrarDia(dia, e.target.closest('[data-cont]')?.dataset.cont);
   });
   $$('[data-periodo-act]', v).forEach((b) => b.addEventListener('click', () => { f.periodo = b.dataset.periodoAct; router(); }));
 
