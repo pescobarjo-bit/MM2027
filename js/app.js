@@ -224,6 +224,16 @@ function vistaPendiente() {
   $('#btn-salir').onclick = () => state.db.salir();
 }
 
+// Íconos de línea (trazos de Lucide, licencia ISC). Toman el color del texto.
+const ICONOS = {
+  contenido: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+  carpeta: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  subir: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+  abrir: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+};
+const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]}</svg>`;
+
 // ---------------------------------------------------------------------
 // Estructura principal y navegación
 // ---------------------------------------------------------------------
@@ -247,8 +257,9 @@ function renderShell() {
       <div class="marca">
         <div class="logo">${esc(CONFIG.TITULO.charAt(0))}</div>
         <div><div class="marca-titulo">${esc(CONFIG.TITULO)}</div><div class="marca-sub">${esc(CONFIG.SUBTITULO)}</div></div>
+        <button class="btn-menu" id="btn-menu" aria-label="Menú" aria-expanded="false" aria-controls="menu">${icono('menu')}</button>
       </div>
-      <nav>${links.map(([r, t]) => `<a href="#/${r}" data-ruta="${r}">${t}</a>`).join('')}</nav>
+      <nav id="menu">${links.map(([r, t]) => `<a href="#/${r}" data-ruta="${r}">${t}</a>`).join('')}</nav>
       <div class="usuario">
         <div class="usuario-nombre">${esc(state.perfil.nombre || state.perfil.email)}</div>
         ${demo
@@ -264,6 +275,13 @@ function renderShell() {
   </div>`;
 
   $('#btn-salir').onclick = () => state.db.salir();
+  // Menú desplegable en teléfono: se cierra al elegir una sección.
+  const abrirMenu = (abierto) => {
+    $('.sidebar').classList.toggle('abierto', abierto);
+    $('#btn-menu').setAttribute('aria-expanded', String(abierto));
+  };
+  $('#btn-menu').onclick = () => abrirMenu(!$('.sidebar').classList.contains('abierto'));
+  $('#menu').addEventListener('click', (e) => { if (e.target.closest('a')) abrirMenu(false); });
   $('#btn-reset')?.addEventListener('click', async () => {
     if (!confirm('¿Borrar los datos de demo y volver a los de ejemplo?')) return;
     await state.db.reiniciarDemo();
@@ -316,7 +334,7 @@ function tarjeta(a) {
   return `
   <article class="item tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" tabindex="0">
     <div class="item-meta">
-      <span class="tag tag-${a.tipo}">${TIPOS[a.tipo]}</span>
+      <span class="tag tag-${a.tipo}">${a.tipo === 'contenido' ? icono('contenido') : ''}${TIPOS[a.tipo]}</span>
       ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}
       ${canalesDe(a).map((c) => `<span class="tag tag-canal">${esc(c)}</span>`).join('')}
       ${a.tipo === 'actividad' && a.responsable ? `<span class="tag">${esc(a.responsable)}</span>` : ''}
@@ -328,11 +346,11 @@ function tarjeta(a) {
 }
 
 function chip(a) {
-  return `<button class="chip tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" title="${esc(a.titulo)}">${a.hora ? `<b>${hora(a.hora)}</b> ` : ''}${esc(a.titulo)}</button>`;
+  return `<button class="chip tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" title="${TIPOS[a.tipo]}: ${esc(a.titulo)}">${a.tipo === 'contenido' ? `${icono('contenido')} ` : ''}${a.hora ? `<b>${hora(a.hora)}</b> ` : ''}${esc(a.titulo)}</button>`;
 }
 
 function efeTag(e) {
-  return `<button class="efe-tag ambito-${e.ambito}" data-efe="${e.id}" title="${esc(e.descripcion || '')}">★ ${esc(e.titulo)}</button>`;
+  return `<button class="efe-tag ambito-${e.ambito}" data-efe="${e.id}" title="${esc(e.descripcion || '')}">${esc(e.titulo)}</button>`;
 }
 
 function turnoTag(t) {
@@ -477,12 +495,12 @@ async function pintarMetricas(cont, p, refrescar = false) {
         ${tarjetaRed('Instagram', 'met-ig', m.instagram, r)}
       </div>
       <div class="met-tops">
-        ${listaTop('TOP 5 interacciones · Facebook', m.facebook.top_interacciones, 'interacciones', 'met-fb')}
-        ${listaTop('TOP 5 interacciones · Instagram', m.instagram.top_interacciones, 'interacciones', 'met-ig')}
-        ${listaTop('TOP 5 visualizaciones · Facebook', m.facebook.top_vistas, 'vistas', 'met-fb')}
-        ${listaTop('TOP 5 visualizaciones · Instagram', m.instagram.top_vistas, 'vistas', 'met-ig')}
+        ${listaTop('Top 5 interacciones · Facebook', m.facebook.top_interacciones, 'interacciones', 'met-fb')}
+        ${listaTop('Top 5 interacciones · Instagram', m.instagram.top_interacciones, 'interacciones', 'met-ig')}
+        ${listaTop('Top 5 visualizaciones · Facebook', m.facebook.top_vistas, 'vistas', 'met-fb')}
+        ${listaTop('Top 5 visualizaciones · Instagram', m.instagram.top_vistas, 'vistas', 'met-ig')}
       </div>
-      <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). Los TOP consideran las publicaciones hechas en el período. Visualizaciones de Facebook = impresiones de la página. Datos del día de hoy pueden estar incompletos. Consultado ${new Date(m.actualizado).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}.</p>`;
+      <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). Los Top 5 consideran las publicaciones hechas en el período. Visualizaciones de Facebook = impresiones de la página. Datos del día de hoy pueden estar incompletos. Consultado ${new Date(m.actualizado).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}.</p>`;
     $('#met-refrescar', cont).onclick = () => {
       cont.innerHTML = `${titulo}<div class="cargando">Consultando Windsor.ai…</div>`;
       pintarMetricas(cont, p, true);
@@ -643,7 +661,7 @@ async function vistaCalendario(v) {
       ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">+ Nueva</button>` : ''}
     </div>
   </header>
-  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos en el mes
+  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos ${icono('contenido')} en el mes
     <span class="turno-leyenda-mini">Turnos: ${CONFIG.TURNOS.map((t) => `<span class="turno-tag turno-${t.color}">${esc(t.corto)}</span>`).join(' ')}</span></p>
 
   <div class="cal-layout">
@@ -651,13 +669,14 @@ async function vistaCalendario(v) {
       ${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}
       ${celdas.map((d) => {
         const delDia = acts.filter((a) => a.fecha === d);
-        const efes = efemeridesDe(d);
+        // Si la efeméride se llama igual que el feriado, basta con la franja del feriado.
+        const efes = efemeridesDe(d).filter((e) => e.titulo.trim().toLowerCase() !== feriadoDe(d)?.nombre.trim().toLowerCase());
         return `
         <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
           <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoDe(d) ? `<span class="feriado-rect" title="${esc(feriadoTitulo(feriadoDe(d)))}"></span>` : ''}</div>
           ${feriadoDe(d) ? `<div class="cal-feriado" title="${esc(feriadoTitulo(feriadoDe(d)))}">${esc(feriadoDe(d).nombre)}</div>` : ''}
           ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
-          ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">★ ${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
+          ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
           <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
           <div class="cal-puntos">${turnoDe(d) ? `<i class="punto turno-${turnoDe(d).color}"></i>` : ''}${efes.length ? '<i class="punto efe"></i>' : ''}${delDia.map((a) => `<i class="punto tipo-${a.tipo}"></i>`).join('')}</div>
         </div>`;
@@ -680,7 +699,7 @@ async function vistaCalendario(v) {
       </div>
       ${efes.map((e) => `
         <div class="efe-item" data-efe="${e.id}">
-          <div><div class="efe-titulo">★ ${esc(e.titulo)}</div>
+          <div><span class="tag">Efeméride</span><div class="efe-titulo">${esc(e.titulo)}</div>
           ${e.descripcion ? `<div class="item-sub">${esc(e.descripcion)}</div>` : ''}
           ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}</div>
         </div>`).join('')}
@@ -884,7 +903,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const enlaces = (a) => enlacesDe(a).map((e) =>
     `<a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(e.red)}</a>`).join(' · ');
   const drive = (a) => (carpetas.get(a.id) || []).map((c) =>
-    `<a class="carpeta-drive" href="${esc(c.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir carpeta en Drive: ${esc(DESTINOS[c.destino] || '')}">📁 ${esc({ redes: 'Redes', prensa: 'Prensa', municipalidad: 'Municipalidad' }[c.destino] || 'Carpeta')}</a>`).join(' ');
+    `<a class="carpeta-drive" href="${esc(c.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir carpeta en Drive: ${esc(DESTINOS[c.destino] || '')}">${icono('carpeta')} ${esc({ redes: 'Redes', prensa: 'Prensa', municipalidad: 'Municipalidad' }[c.destino] || 'Carpeta')}</a>`).join(' ');
   const fechaTd = (a) => `<td class="nowrap">${fechaCorta(a.fecha)}${a.hora ? ` <small>${hora(a.hora)}</small>` : ''}</td>`;
   const estadoTd = (a) => `<td><span class="estado estado-${a.estado}">${ESTADOS[a.estado]}</span></td>`;
 
@@ -991,7 +1010,7 @@ async function vistaRedes(v) {
         <span class="red-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${r.icono}"/></svg></span>
         <span class="red-nombre">${esc(r.nombre)}</span>
         <span class="red-usuario">${esc(r.usuario)}</span>
-        <span class="red-ir">Abrir ${esc(r.nombre)} ↗</span>
+        <span class="red-ir">Abrir ${esc(r.nombre)} ${icono('abrir')}</span>
       </a>`).join('');
   v.innerHTML = `
   <header class="vista-cab"><div><h1>Redes</h1><p class="sub">Plataformas sociales del Alcalde Mario Meza</p></div></header>
@@ -1161,7 +1180,7 @@ function abrirActividad(a, fechaInicial, tipoInicial) {
       ${nuevo ? '' : `
       <section class="materiales-ficha">
         <div class="materiales-cab"><b>Material en el repositorio</b>
-          ${puedeEditar() ? '<button type="button" class="btn btn-sec btn-mini-texto" data-subir>⬆ Subir material</button>' : ''}</div>
+          ${puedeEditar() ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
         <div id="act-materiales"><div class="item-sub">Cargando…</div></div>
       </section>`}`,
     onGuardar: (datos) => {
@@ -1384,7 +1403,7 @@ async function vistaRepositorio(v) {
     ${Object.entries(DESTINOS).map(([k, n]) => `<button class="tab ${f.destino === k ? 'activo' : ''}" data-destino="${k}">${esc(n)} <small>(${lista.filter((m) => m.destino === k).length})</small></button>`).join('')}
   </div>
   <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar por actividad, copy o archivo…" value="${esc(f.q)}"></div>
-  <p class="sub">Para subir material, abre una actividad en el Calendario y usa <b>⬆ Subir material</b>.</p>
+  <p class="sub">Para subir material, abre una actividad en el Calendario y usa <b>Subir material</b>.</p>
   <div id="repo-lista"></div>`;
   const pintar = () => {
     const q = f.q.trim().toLowerCase();
