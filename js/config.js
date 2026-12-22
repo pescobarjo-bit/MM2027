@@ -23,7 +23,7 @@ export const CONFIG = {
   // Departamento o unidad responsable de una actividad.
   DEPARTAMENTOS: [
     'Relaciones Públicas', 'Dideco', 'Deportes', 'Salud', 'Medioambiente',
-    'Seguridad Pública', 'Cultura', 'Veterinaria', 'Turismo', 'Gabinete', 'Biblioteca',
+    'Seguridad Pública', 'Cultura', 'Veterinaria', 'Turismo', 'Gabinete', 'Biblioteca', 'Externo',
   ],
 
   // Enlaces del contenido publicado (campo de la base de datos y etiqueta).

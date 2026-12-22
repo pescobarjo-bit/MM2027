@@ -156,6 +156,13 @@ nav a.activo { background: var(--azul-osc); }
 .estado.estado-cancelada { color: var(--rojo); }
 .estado.estado-publicada { color: var(--azul); }
 .estado.estado-suspendida { color: #8a5a00; }
+/* Estado de las actividades: en recuadro. */
+.estado.estado-caja { display: inline-block; padding: 2px 8px; border-radius: 4px; background: var(--neutro); }
+.estado-caja.estado-realizada.estado { background: var(--verde); color: #fff; }
+.estado-caja.estado-planificada.estado { background: #e4e6ea; color: #3f4650; }
+.estado-caja.estado-publicada.estado { background: var(--azul-claro); color: var(--azul-osc); }
+.estado-caja.estado-cancelada.estado { background: var(--rojo-claro); }
+.estado-caja.estado-suspendida.estado { background: var(--aviso); color: #6b4600; }
 .item.estado-suspendida { opacity: .75; }
 
 
