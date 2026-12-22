@@ -1,6 +1,6 @@
 // =====================================================================
 // Función "metricas" (Supabase Edge Function)
-// Entrega a la pantalla de inicio las métricas de Facebook e Instagram
+// Entrega al Dashboard las métricas de Facebook e Instagram
 // del Alcalde, leídas desde Windsor.ai. La clave de Windsor queda solo en
 // el secreto WINDSOR_API_KEY: nunca llega al navegador.
 //
@@ -14,9 +14,18 @@
 //        instagram: { ...igual },
 //        actualizado: ISO
 //      }
+// Si el período pasa de 62 días, no se compara con el mes anterior (mes_anterior: null).
+//
+// POST JSON { accion: 'seguidores', desde, hasta }
+//   -> { facebook: Punto[], instagram: Punto[], actualizado, errores }
+//      Punto = { fecha, total, estimado }
+//   Facebook entrega el total de cada día. Instagram solo entrega el total de hoy:
+//   los últimos 30 días se calculan con los que llegaron y se fueron, y cada día
+//   queda guardado en la tabla seguidores_diarios (supabase/seguidores.sql).
+//
 // Cada publicación del top: { id, fecha, texto, url, imagen, tipo, vistas, interacciones }
 // =====================================================================
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const WINDSOR = 'https://connectors.windsor.ai';
 const CACHE_MS = 60 * 60 * 1000; // 1 hora
@@ -68,6 +77,7 @@ function moverMeses(s: string, n: number): string {
   destino.setUTCDate(Math.min(d.getUTCDate(), ultimo));
   return aTexto(destino);
 }
+const sumarDias = (s: string, n: number) => aTexto(new Date(aFecha(s).getTime() + n * 86_400_000));
 const mover = (r: Rango, meses: number): Rango => ({ desde: moverMeses(r.desde, meses), hasta: moverMeses(r.hasta, meses) });
 const dentro = (f: string, r: Rango) => f >= r.desde && f <= r.hasta;
 const num = (x: unknown) => Number(x) || 0;
@@ -97,14 +107,20 @@ type Publicacion = {
 const recorte = (s: unknown) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 140);
 
 async function calcular(actual: Rango) {
-  const rangos = { actual, mes_anterior: mover(actual, -1), anio_anterior: mover(actual, -12) };
+  // En un período largo, "el mes anterior" se traslapa con el actual: no se compara ni se consulta.
+  const largo = sumarDias(actual.desde, 62) < actual.hasta;
+  const rangos: Record<string, Rango> = {
+    actual,
+    ...(largo ? {} : { mes_anterior: mover(actual, -1) }),
+    anio_anterior: mover(actual, -12),
+  };
   const errores: string[] = [];
   const seguro = async (p: Promise<Fila[]>) => {
     try { return await p; } catch (e) { errores.push((e as Error).message); return null; }
   };
   // Un pedido por período: consultas más chicas y más rápidas.
   const diario = async (conector: string, campos: string[]) => {
-    const claves = Object.keys(rangos) as (keyof typeof rangos)[];
+    const claves = Object.keys(rangos);
     const partes = await Promise.all(claves.map((k) => seguro(windsor(conector, ['date', ...campos], rangos[k]))));
     if (partes.every((x) => x === null)) return null;
     return Object.fromEntries(claves.map((k, i) => [k, partes[i]])) as Record<string, Fila[] | null>;
@@ -143,7 +159,7 @@ async function calcular(actual: Rango) {
   }));
 
   return {
-    rangos,
+    rangos: { mes_anterior: null, ...rangos },
     facebook: {
       totales: fbDia ? totales(fbDia, 'page_impressions', 'page_post_engagements') : null,
       publicaciones: fb.length,
@@ -161,6 +177,68 @@ async function calcular(actual: Rango) {
   };
 }
 
+// --- Seguidores por día ------------------------------------------------
+type Punto = { fecha: string; total: number; estimado: boolean };
+
+async function seguidoresFacebook(r: Rango): Promise<Punto[]> {
+  const filas = await windsor('facebook_organic', ['date', 'page_follows'], r);
+  return filas.filter((f) => num(f.page_follows) > 0)
+    .map((f) => ({ fecha: String(f.date), total: num(f.page_follows), estimado: false }));
+}
+
+async function seguidoresInstagram(db: SupabaseClient, r: Rango, avisos: string[]): Promise<Punto[]> {
+  // Instagram acepta esta consulta solo dentro de los últimos 30 días.
+  const hoy = aTexto(new Date());
+  const reciente = { desde: sumarDias(hoy, -28), hasta: hoy };
+  const [filas, guardados] = await Promise.all([
+    // follower_count_1d: los que llegaron. follows_and_unfollows: los que llegaron más los que se fueron.
+    windsor('instagram', ['date', 'followers_count', 'follower_count_1d', 'follows_and_unfollows'], reciente),
+    db.from('seguidores_diarios').select('fecha, total, estimado').eq('red', 'instagram')
+      .gte('fecha', r.desde < reciente.desde ? r.desde : reciente.desde).order('fecha'),
+  ]);
+  const puntos = new Map<string, Punto>();
+  if (guardados.error) avisos.push('Falta la tabla seguidores_diarios: ejecuta supabase/seguidores.sql.');
+  for (const p of (guardados.data || []) as Punto[]) puntos.set(p.fecha, p);
+
+  const porDia = new Map(filas.map((f) => [String(f.date), f]));
+  const actual = filas.find((f) => num(f.followers_count) > 0);
+  if (actual) {
+    let fecha = String(actual.date);
+    let total = num(actual.followers_count);
+    const nuevos: Punto[] = [{ fecha, total, estimado: false }];
+    // Hacia atrás: total de ayer = total de hoy - (llegaron - se fueron).
+    while (fecha > reciente.desde) {
+      const dia = porDia.get(fecha);
+      const llegaron = num(dia?.follower_count_1d);
+      const seFueron = Math.max(0, num(dia?.follows_and_unfollows) - llegaron);
+      fecha = sumarDias(fecha, -1);
+      const real = puntos.get(fecha);
+      if (real && !real.estimado) { total = real.total; continue; } // un total leído ese día manda sobre el cálculo
+      total -= llegaron - seFueron;
+      nuevos.push({ fecha, total, estimado: true });
+    }
+    nuevos.forEach((p) => puntos.set(p.fecha, p));
+    if (!guardados.error) {
+      const { error } = await db.from('seguidores_diarios').upsert(
+        nuevos.map((p) => ({ red: 'instagram', ...p, actualizado_en: new Date().toISOString() })),
+      );
+      if (error) avisos.push(`No se pudo guardar el historial de Instagram: ${error.message}`);
+    }
+  }
+  return [...puntos.values()].filter((p) => dentro(p.fecha, r)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+}
+
+async function seguidores(db: SupabaseClient, r: Rango) {
+  const errores: string[] = [];
+  const seguro = async (p: Promise<Punto[]>) => {
+    try { return await p; } catch (e) { errores.push((e as Error).message); return []; }
+  };
+  const [facebook, instagram] = await Promise.all([
+    seguro(seguidoresFacebook(r)), seguro(seguidoresInstagram(db, r, errores)),
+  ]);
+  return { facebook, instagram, actualizado: new Date().toISOString(), errores };
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin') || '';
   const h = { ...cors(origin), 'Content-Type': 'application/json' };
@@ -176,13 +254,13 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Tu cuenta aún no tiene acceso a las métricas.' }), { status: 403, headers: h });
     }
 
-    const { desde, hasta, refrescar } = await req.json();
+    const { accion, desde, hasta, refrescar } = await req.json();
     if (!valida(desde) || !valida(hasta) || desde > hasta) throw new Error('Fechas no válidas.');
-    const llave = `${desde}|${hasta}`;
+    const llave = `${accion || 'metricas'}|${desde}|${hasta}`;
     const enCache = cache.get(llave);
     if (!refrescar && enCache && enCache.vence > Date.now()) return new Response(JSON.stringify(enCache.datos), { headers: h });
 
-    const datos = await calcular({ desde, hasta });
+    const datos = accion === 'seguidores' ? await seguidores(admin, { desde, hasta }) : await calcular({ desde, hasta });
     if (!datos.errores.length) cache.set(llave, { vence: Date.now() + CACHE_MS, datos });
     return new Response(JSON.stringify(datos), { headers: h });
   } catch (e) {

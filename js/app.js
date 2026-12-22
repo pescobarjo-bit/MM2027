@@ -67,7 +67,7 @@ const state = {
     actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '' },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '' },
   },
-  inicioPeriodo: 'semana', // 'semana' o 'mes' en la pantalla de inicio
+  inicioPeriodo: 'semana', // filtro de tiempo del Dashboard (ver PERIODOS_DASH)
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
   turnosNombre: new Map(), // nombre libre de los turnos 'otro' (personas fuera de la lista)
@@ -260,7 +260,7 @@ const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${
 // ---------------------------------------------------------------------
 function renderShell() {
   const links = [
-    ['inicio', 'Inicio'],
+    ['inicio', 'Dashboard'],
     ['calendario', 'Calendario'],
     ['turnos', 'Turnos'],
     ['actividades', 'Actividades'],
@@ -317,7 +317,7 @@ function renderShell() {
   // Delegación de clics para abrir fichas
   $('#vista').addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]');
-    if (act) return abrirActividad(state.cache.get(act.dataset.act));
+    if (act) return abrirActividad(state.cache.get(act.dataset.act), null, null, Boolean(act.closest('[data-consulta]')));
     const nuevo = e.target.closest('[data-nuevo]');
     if (nuevo) return abrirActividad(null, nuevo.dataset.nuevo || iso(hoy()), nuevo.dataset.tipo);
     const efe = e.target.closest('[data-efe]');
@@ -331,6 +331,7 @@ async function router() {
   const vista = $('#vista');
   if (!vista) return;
   let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
+  if (ruta === 'dashboard') ruta = 'inicio';
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   const vistas = {
     inicio: vistaInicio, calendario: vistaCalendario,
@@ -429,7 +430,7 @@ function avisosDia(d) {
 function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
 
 // ---------------------------------------------------------------------
-// INICIO: semana actual
+// DASHBOARD (ruta #/inicio): agenda de la semana, seguidores y métricas
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
 // MÉTRICAS de redes (Facebook e Instagram, vía Windsor.ai)
@@ -460,8 +461,8 @@ function tarjetaRed(nombre, clase, d, rangos) {
       <div class="met-num">${t.actual ? nf(t.actual[campo]) : '—'}</div>
       <div class="met-tit">${titulo}</div>
       <div class="met-comp">
-        ${comp('mes_anterior', campo, 'vs mes anterior')}
-        ${comp('anio_anterior', campo, 'vs año anterior')}
+        ${rangos.mes_anterior ? comp('mes_anterior', campo, 'vs un mes antes') : ''}
+        ${comp('anio_anterior', campo, 'vs un año antes')}
       </div>
     </div>`;
   return `
@@ -494,7 +495,7 @@ async function pintarMetricas(cont, p, refrescar = false) {
   if (!cont) return;
   const hasta = iso(p.fin < hoy() ? p.fin : hoy());
   const desde = iso(p.ini);
-  const titulo = `<h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>`;
+  const titulo = `<h2>Redes sociales <small>${p.sub}</small></h2>`;
   try {
     // Si Windsor.ai no responde en 2 minutos, se avisa en vez de quedar cargando.
     const m = await Promise.race([
@@ -503,10 +504,11 @@ async function pintarMetricas(cont, p, refrescar = false) {
     ]);
     if (!cont.isConnected) return;
     const r = m.rangos;
+    if (p.tipo === 'anio') r.mes_anterior = null; // se traslapa con el año en curso
     cont.innerHTML = `
       <div class="met-cab">
         ${titulo}
-        <span class="item-sub">${esc(fechaRango(r.actual))} · comparado con ${esc(fechaRango(r.mes_anterior))} y ${esc(fechaRango(r.anio_anterior))}</span>
+        <span class="item-sub">${esc(fechaRango(r.actual))} · comparado con ${r.mes_anterior ? `${esc(fechaRango(r.mes_anterior))} y ` : ''}${esc(fechaRango(r.anio_anterior))}</span>
         <button class="btn-link" id="met-refrescar" title="Volver a consultar Windsor.ai">Actualizar</button>
       </div>
       ${m.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
@@ -537,111 +539,250 @@ async function pintarMetricas(cont, p, refrescar = false) {
   }
 }
 
-// Periodo de la pantalla de inicio: semana (lunes a domingo) o mes calendario.
-function periodoInicio(tipo, h = hoy()) {
-  if (tipo === 'mes') {
-    const ini = new Date(h.getFullYear(), h.getMonth(), 1);
-    const fin = new Date(h.getFullYear(), h.getMonth() + 1, 0);
-    return { tipo, ini, fin, titulo: 'Este mes', sub: `${cap(MESES[h.getMonth()])} ${h.getFullYear()}` };
-  }
-  const ini = lunes(h);
-  const fin = sumar(ini, 6);
-  return { tipo: 'semana', ini, fin, titulo: 'Esta semana', sub: `${fechaLarga(iso(ini))} al ${fechaLarga(iso(fin)).toLowerCase()}` };
+// Períodos del Dashboard. "Esta semana" va de lunes a domingo; los demás son meses o años calendario.
+const PERIODOS_DASH = { semana: 'Esta semana', mes: 'Este mes', mes_anterior: 'El mes anterior', mes_proximo: 'Próximo mes', anio: 'Este año' };
+function periodoDash(tipo, h = hoy()) {
+  const y = h.getFullYear();
+  if (tipo === 'anio') return { tipo, ini: new Date(y, 0, 1), fin: new Date(y, 11, 31), sub: String(y) };
+  const { desde, hasta } = rangoPeriodo({ periodo: tipo }, h);
+  const ini = parse(desde);
+  return { tipo, ini, fin: parse(hasta), sub: tipo === 'semana' ? fechaRango({ desde, hasta }) : `${cap(MESES[ini.getMonth()])} ${ini.getFullYear()}` };
 }
 
-async function vistaInicio(v) {
-  const h = hoy();
-  const p = periodoInicio(state.inicioPeriodo);
-  const { ini, fin } = p;
-  const acts = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
-  cachear(acts);
-  await Promise.all([cargarTurnos(iso(ini), iso(fin)), cargarFeriadosLegales(iso(ini), iso(fin))]);
+// Agenda de la semana en siete columnas (en teléfono, una fila por día). Solo lectura.
+const AGENDA_MAX = 3; // actividades visibles por día antes de "Ver más"
+function agendaItem(a, oculto) {
+  return `
+  <button type="button" class="ag-item estado-${a.estado}" data-act="${a.id}" title="${esc(a.titulo)}" ${oculto ? 'hidden' : ''}>
+    <span class="ag-titulo">${a.tipo === 'contenido' ? `${icono('contenido')} ` : ''}${a.hora ? `<time>${hora(a.hora)}</time> ` : ''}${esc(a.titulo)}</span>
+    ${estadoTag(a)}
+  </button>`;
+}
+function agendaSemana(acts, ini) {
+  const hISO = iso(hoy());
+  return `<div class="agenda">${DIAS.map((nombre, i) => {
+    const d = iso(sumar(ini, i));
+    const delDia = acts.filter((a) => a.fecha === d);
+    const avisos = `${feriadoTag(feriadoDe(d))}${turnoTag(turnoDe(d))}${flTags(enFeriadoLegal(d))}`;
+    return `
+    <section class="ag-dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+      <header><h3>${nombre} ${parse(d).getDate()}</h3>${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}</header>
+      <div class="ag-avisos">${avisos}</div>
+      <div class="ag-lista">
+        ${delDia.map((a, n) => agendaItem(a, n >= AGENDA_MAX)).join('') || '<div class="dia-vacio">Sin actividades</div>'}
+        ${delDia.length > AGENDA_MAX ? `<button type="button" class="btn-link ag-mas">Ver ${delDia.length - AGENDA_MAX} más</button>` : ''}
+      </div>
+    </section>`;
+  }).join('')}</div>`;
+}
 
-  const proximas = [];
-  for (let i = 0; i < 30; i++) {
-    const d = iso(sumar(h, i));
-    efemeridesDe(d).forEach((e) => proximas.push({ ...e, fecha: d, enDias: i }));
-  }
-  const nDias = diasEntre(iso(ini), iso(fin));
-  const todosDias = [...Array(nDias)].map((_, i) => iso(sumar(ini, i)));
-  // En el mes solo se listan los días con algo (actividades, efemérides o feriados) y el día de hoy.
-  const hISO = iso(h);
-  const dias = p.tipo === 'mes'
-    ? todosDias.filter((d) => d === hISO || acts.some((a) => a.fecha === d) || efemeridesDe(d).length || feriadoDe(d))
-    : todosDias;
-  const n = (fn) => acts.filter(fn).length;
-  const efePeriodo = todosDias.reduce((t, d) => t + efemeridesDe(d).length, 0);
-  const etiqueta = p.tipo === 'mes' ? 'del mes' : 'de la semana';
+// Dashboard: pantalla de consulta. No crea ni modifica nada; las fichas se abren en solo lectura.
+async function vistaInicio(v) {
+  const semana = periodoDash('semana');
+  const rango = { desde: iso(semana.ini), hasta: iso(semana.fin) };
+  const [acts] = await Promise.all([
+    state.db.listarActividades(rango), cargarTurnos(rango.desde, rango.hasta), cargarFeriadosLegales(rango.desde, rango.hasta),
+  ]);
+  cachear(acts);
 
   v.innerHTML = `
-  <header class="vista-cab">
-    <div>
-      <h1>${p.titulo}</h1>
-      <p class="sub">${p.sub}</p>
-    </div>
-    <div class="cab-acciones">
-      <div class="tabs tabs-periodo">
-        <button class="tab ${p.tipo === 'semana' ? 'activo' : ''}" data-periodo="semana">Esta semana</button>
-        <button class="tab ${p.tipo === 'mes' ? 'activo' : ''}" data-periodo="mes">Este mes</button>
-      </div>
-      ${puedeEditar() ? '<button class="btn" data-nuevo="">+ Nueva actividad</button>' : ''}
-    </div>
-  </header>
-
-  <section class="stats">
-    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'actividad')}</span><span class="stat-t">Actividades</span></div>
-    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'contenido')}</span><span class="stat-t">Contenidos</span></div>
-    <div class="stat"><span class="stat-n">${n((a) => a.tipo === 'contenido' && a.estado === 'publicada')}</span><span class="stat-t">Publicados</span></div>
-    <div class="stat"><span class="stat-n">${n((a) => a.estado === 'realizada')}</span><span class="stat-t">Realizadas</span></div>
-    <div class="stat"><span class="stat-n">${efePeriodo}</span><span class="stat-t">Efemérides</span></div>
-  </section>
-
-  <section class="panel metricas" id="metricas">
-    <h2>Redes sociales <small>${p.tipo === 'mes' ? 'este mes' : 'esta semana'}</small></h2>
-    <div class="cargando">Cargando métricas de Facebook e Instagram… La primera consulta puede tardar hasta un par de minutos.</div>
-  </section>
-
-  <div class="grid-2">
-    <section class="panel">
-      <h2>Agenda ${etiqueta}</h2>
-      ${dias.length ? dias.map((d) => {
-        const delDia = acts.filter((a) => a.fecha === d);
-        const efes = efemeridesDe(d);
-        return `
-        <div class="dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}">
-          <div class="dia-cab">
-            <span>${fechaLarga(d)}</span>
-            ${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}
-            ${feriadoTag(feriadoDe(d))}
-            ${turnoTag(turnoDe(d))}
-            ${flTags(enFeriadoLegal(d))}
-            ${puedeEditar() ? `<button class="btn-mini" data-nuevo="${d}" title="Agregar en este día">+</button>` : ''}
-          </div>
-          ${efes.length ? `<div class="efes">${efes.map(efeTag).join('')}</div>` : ''}
-          ${delDia.length ? delDia.map(tarjeta).join('') : '<div class="dia-vacio">Sin actividades</div>'}
-        </div>`;
-      }).join('') : vacio('No hay actividades este mes.')}
+  <div data-consulta>
+    <header class="vista-cab"><h1>Dashboard</h1></header>
+    <section class="panel panel-agenda">
+      <h2>Agenda de la semana <small>${semana.sub}</small></h2>
+      ${agendaSemana(acts, semana.ini)}
     </section>
-
-    <section class="panel">
-      <h2>Próximas efemérides <small>(30 días)</small></h2>
-      ${proximas.length ? proximas.map((e) => `
-        <div class="efe-item" data-efe="${e.id}">
-          <div class="efe-fecha"><b>${parse(e.fecha).getDate()}</b><span>${MESES[parse(e.fecha).getMonth()].slice(0, 3)}</span></div>
-          <div>
-            <div class="efe-titulo">${esc(e.titulo)}</div>
-            <div class="item-sub">${e.enDias === 0 ? 'Hoy' : e.enDias === 1 ? 'Mañana' : `En ${e.enDias} días`} · ${AMBITOS[e.ambito]}</div>
-            ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}
-          </div>
-        </div>`).join('') : vacio('No hay efemérides en los próximos 30 días.')}
-    </section>
+    <div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS_DASH).map(([k, t]) =>
+      `<button class="tab" data-periodo="${k}">${t}</button>`).join('')}</div>
+    <div id="dash-periodo"></div>
   </div>`;
 
-  $$('[data-periodo]', v).forEach((b) => b.addEventListener('click', () => {
-    state.inicioPeriodo = b.dataset.periodo;
-    router();
+  $$('.ag-mas', v).forEach((b) => b.addEventListener('click', () => {
+    $$('[hidden]', b.parentElement).forEach((x) => { x.hidden = false; });
+    b.remove();
   }));
-  pintarMetricas($('#metricas', v), p);
+  const elegir = (tipo) => {
+    state.inicioPeriodo = tipo;
+    $$('[data-periodo]', v).forEach((b) => {
+      b.classList.toggle('activo', b.dataset.periodo === tipo);
+      b.setAttribute('aria-pressed', String(b.dataset.periodo === tipo));
+    });
+    // Un contenedor nuevo por consulta: si se cambia de período, la respuesta anterior se descarta.
+    const cont = document.createElement('div');
+    $('#dash-periodo', v).replaceChildren(cont);
+    return pintarPeriodo(cont, periodoDash(tipo));
+  };
+  $$('[data-periodo]', v).forEach((b) => b.addEventListener('click', () => elegir(b.dataset.periodo)));
+  elegir(state.inicioPeriodo);
+}
+
+// Todo lo que depende del filtro de tiempo: totales, seguidores y métricas de redes.
+async function pintarPeriodo(cont, p) {
+  const futuro = p.ini > hoy();
+  cont.innerHTML = `
+  <section class="stats stats-4">${['Actividades', 'Actividades realizadas', 'Contenidos', 'Contenidos publicados'].map((t) =>
+    `<div class="stat"><span class="stat-n">–</span><span class="stat-t">${t}</span></div>`).join('')}</section>
+  ${futuro ? `<section class="panel"><h2>Redes sociales <small>${p.sub}</small></h2>${vacio(`Aún no hay datos de redes: este período comienza el ${fechaLarga(iso(p.ini)).toLowerCase()}.`)}</section>` : `
+  <section class="panel metricas" id="seguidores"></section>
+  <section class="panel metricas" id="metricas">
+    <h2>Redes sociales <small>${p.sub}</small></h2>
+    <div class="cargando">Cargando métricas de Facebook e Instagram… La primera consulta puede tardar hasta un par de minutos.</div>
+  </section>`}`;
+  if (!futuro) {
+    pintarSeguidores($('#seguidores', cont), p);
+    pintarMetricas($('#metricas', cont), p);
+  }
+  try {
+    const acts = await state.db.listarActividades({ desde: iso(p.ini), hasta: iso(p.fin) });
+    if (!cont.isConnected) return;
+    cachear(acts);
+    const n = (tipo, estado) => acts.filter((a) => a.tipo === tipo && (!estado || a.estado === estado)).length;
+    const valores = [n('actividad'), n('actividad', 'realizada'), n('contenido'), n('contenido', 'publicada')];
+    $$('.stat-n', cont).forEach((x, i) => { x.textContent = nf(valores[i]); });
+  } catch (e) {
+    if (cont.isConnected) $('.stats', cont).outerHTML = `<div class="alerta error">No se pudieron contar las actividades: ${esc(e.message)}</div>`;
+  }
+}
+
+// ---------------------------------------------------------------------
+// SEGUIDORES por día (un gráfico por red)
+// ---------------------------------------------------------------------
+async function pintarSeguidores(cont, p, refrescar = false) {
+  const titulo = `<h2>Seguidores por día <small>${p.sub}</small></h2>`;
+  cont.innerHTML = `${titulo}<div class="cargando">Cargando seguidores de Facebook e Instagram…</div>`;
+  try {
+    const s = await state.db.seguidores({ desde: iso(p.ini), hasta: iso(p.fin < hoy() ? p.fin : hoy()), refrescar });
+    if (!cont.isConnected) return;
+    // La versión anterior de la función responde las métricas, sin seguidores por día.
+    if (!Array.isArray(s.facebook)) throw new Error('Falta publicar la nueva versión de la función "metricas" en Supabase.');
+    cont.innerHTML = `${titulo}
+      ${s.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
+      ${s.errores.length ? `<div class="alerta">Algunos datos no se pudieron leer: ${esc(s.errores.join(' · '))}</div>` : ''}
+      <div class="seg-redes"><div class="seg-red" id="seg-fb"></div><div class="seg-red" id="seg-ig"></div></div>
+      <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). El eje vertical no parte de cero, para que se note el cambio de cada día.${
+        s.instagram.some((x) => x.estimado) ? ' En Instagram, la línea punteada es un cálculo aproximado con los que llegaron y se fueron cada día.' : ''}</p>`;
+    graficoSeguidores($('#seg-fb', cont), 'Facebook', s.facebook, p);
+    graficoSeguidores($('#seg-ig', cont), 'Instagram', s.instagram, p);
+  } catch (e) {
+    if (!cont.isConnected) return;
+    cont.innerHTML = `${titulo}<div class="alerta">No se pudieron cargar los seguidores: ${esc(e.message)}</div>
+      <button class="btn btn-sec" id="seg-reintentar">Reintentar</button>`;
+    $('#seg-reintentar', cont).onclick = () => pintarSeguidores(cont, p, true);
+  }
+}
+
+// Marcas redondas para el eje Y (1, 2 o 5 × 10ⁿ), siempre en números enteros.
+function marcasEje(min, max, cuantas = 4) {
+  const bruto = Math.max(1, (max - min) / cuantas);
+  const base = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 5, 10].map((m) => m * base).find((x) => x >= bruto);
+  const lista = [];
+  for (let y = Math.floor(min / paso) * paso; ; y += paso) { lista.push(y); if (y >= max) return lista; }
+}
+
+const signo = (n) => (n > 0 ? `+${nf(n)}` : n < 0 ? `−${nf(-n)}` : 'sin cambio');
+
+function graficoSeguidores(cont, red, puntos, p) {
+  if (!puntos.length) {
+    cont.innerHTML = `<h3>${red}</h3>${vacio(red === 'Instagram'
+      ? 'Sin datos en este período. Instagram solo entrega los últimos 30 días.' : 'Aún no hay datos en este período.')}`;
+    return;
+  }
+  const ultimo = puntos[puntos.length - 1];
+  const cambio = ultimo.total - puntos[0].total;
+  const desdeTarde = puntos[0].fecha > iso(sumar(p.ini, 1));
+  const aprox = (x) => (x.estimado ? '≈ ' : '');
+  cont.innerHTML = `
+    <h3>${red}</h3>
+    <div class="seg-resumen"><b>${aprox(ultimo)}${nf(ultimo.total)}</b>
+      <span>seguidores al ${fechaCorta(ultimo.fecha)}${puntos.length > 1 ? ` · ${signo(cambio)} desde el ${fechaCorta(puntos[0].fecha)}` : ''}</span></div>
+    <div class="seg-lienzo" tabindex="0" role="group" aria-label="Gráfico de seguidores de ${red} por día. Usa las flechas para recorrer los días.">
+      <div class="seg-globo" aria-live="polite" hidden></div></div>
+    ${desdeTarde ? `<p class="item-sub">Hay datos desde el ${fechaCorta(puntos[0].fecha)}.</p>` : ''}
+    <details class="seg-tabla"><summary>Ver los datos en una tabla</summary><div><table class="tabla">
+      <thead><tr><th>Día</th><th>Seguidores</th><th>Cambio</th></tr></thead>
+      <tbody>${puntos.map((x, i) => `<tr><td>${fechaCorta(x.fecha)}</td><td>${aprox(x)}${nf(x.total)}</td><td>${i ? signo(x.total - puntos[i - 1].total) : '–'}</td></tr>`).reverse().join('')}</tbody>
+    </table></div></details>`;
+
+  const lienzo = $('.seg-lienzo', cont);
+  const globo = $('.seg-globo', cont);
+  const ALTO = 240, ARRIBA = 12, ABAJO = 28, IZQ = 52, DER = 24;
+  const desde = iso(p.ini);
+  const dias = diasEntre(desde, iso(p.fin));
+  const marcas = marcasEje(Math.min(...puntos.map((x) => x.total)), Math.max(...puntos.map((x) => x.total)));
+  const [yMin, yMax] = [marcas[0], marcas[marcas.length - 1] || 1];
+  let px = [];
+  let sel = -1;
+
+  const mostrar = (i) => {
+    sel = i;
+    const guia = $('.seg-guia', lienzo);
+    if (!guia) return;
+    guia.toggleAttribute('hidden', i < 0);
+    globo.hidden = i < 0;
+    if (i < 0) return;
+    const x = puntos[i];
+    const [cx, cy] = px[i];
+    guia.setAttribute('transform', `translate(${cx} 0)`);
+    $('circle', guia).setAttribute('cy', cy);
+    globo.innerHTML = `<b>${aprox(x)}${nf(x.total)}</b> seguidores<br><span>${fechaLarga(x.fecha)}${i ? ` · ${signo(x.total - puntos[i - 1].total)}` : ''}</span>`;
+    // El globo queda sobre el punto, sin salirse del gráfico; si no cabe arriba, va abajo.
+    const mitad = globo.offsetWidth / 2;
+    globo.style.left = `${Math.min(Math.max(cx, mitad), lienzo.clientWidth - mitad)}px`;
+    globo.style.top = `${cy - globo.offsetHeight - 12 >= 0 ? cy - globo.offsetHeight - 12 : cy + 12}px`;
+  };
+
+  const dibujar = () => {
+    const ancho = lienzo.clientWidth;
+    if (!ancho) return;
+    const x = (n) => IZQ + (dias > 1 ? n / (dias - 1) : 0) * (ancho - IZQ - DER);
+    const y = (t) => ARRIBA + (1 - (t - yMin) / (yMax - yMin || 1)) * (ALTO - ARRIBA - ABAJO);
+    px = puntos.map((k) => [x(diasEntre(desde, k.fecha) - 1), y(k.total)]);
+    // Eje X: todos los días de la semana, cada algunos días del mes, o el inicio de cada mes del año.
+    const cada = dias <= 7 ? 1 : ancho < 420 ? 7 : 3;
+    const etiquetas = [...Array(dias)].map((_, n) => [n, sumar(p.ini, n)])
+      .filter(([n, d]) => (p.tipo === 'anio' ? d.getDate() === 1 && (ancho >= 420 || d.getMonth() % 2 === 0) : n % cada === 0))
+      .map(([n, d]) => [x(n), p.tipo === 'anio' ? cap(MESES[d.getMonth()].slice(0, 3)) : dias <= 7 ? `${ancho < 420 ? DIAS[n][0] : DIAS[n]} ${d.getDate()}` : d.getDate()]);
+    // Tramos seguidos con el mismo trazo: continuo si el total es exacto, punteado si es aproximado.
+    const tramos = [];
+    for (let i = 1; i < puntos.length; i++) {
+      const e = puntos[i - 1].estimado;
+      const t = tramos[tramos.length - 1];
+      if (t && t.e === e) t.d += `L${px[i]}`; else tramos.push({ e, d: `M${px[i - 1]}L${px[i]}` });
+    }
+    const fin = px[px.length - 1];
+    $('svg', lienzo)?.remove();
+    lienzo.insertAdjacentHTML('afterbegin', `
+      <svg width="${ancho}" height="${ALTO}" aria-hidden="true">
+        ${marcas.map((m) => `<line class="seg-malla" x1="${IZQ}" x2="${ancho - DER}" y1="${y(m)}" y2="${y(m)}"/><text x="${IZQ - 8}" y="${y(m) + 4}" text-anchor="end">${nf(m)}</text>`).join('')}
+        ${etiquetas.map(([ex, t]) => `<text x="${ex}" y="${ALTO - 8}" text-anchor="middle">${t}</text>`).join('')}
+        ${tramos.map((t) => `<path class="seg-linea ${t.e ? 'aprox' : ''}" d="${t.d}"/>`).join('')}
+        <circle class="seg-punto" cx="${fin[0]}" cy="${fin[1]}" r="4"/>
+        <g class="seg-guia" hidden><line y1="${ARRIBA}" y2="${ALTO - ABAJO}"/><circle class="seg-punto" r="5"/></g>
+      </svg>`);
+    if (sel >= 0) mostrar(sel);
+  };
+
+  // El cursor no necesita tocar la línea: se elige el día más cercano.
+  const seguir = (e) => {
+    const mx = e.clientX - lienzo.getBoundingClientRect().left;
+    let i = 0;
+    px.forEach(([a], n) => { if (Math.abs(a - mx) < Math.abs(px[i][0] - mx)) i = n; });
+    mostrar(i);
+  };
+  lienzo.addEventListener('pointermove', seguir);
+  lienzo.addEventListener('pointerdown', seguir);
+  lienzo.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') mostrar(-1); });
+  lienzo.addEventListener('blur', () => mostrar(-1));
+  lienzo.addEventListener('keydown', (e) => {
+    const n = puntos.length - 1;
+    const a = { ArrowLeft: sel < 0 ? n : Math.max(0, sel - 1), ArrowRight: sel < 0 ? 0 : Math.min(n, sel + 1), Home: 0, End: n }[e.key];
+    if (a === undefined) return;
+    e.preventDefault();
+    mostrar(a);
+  });
+  new ResizeObserver(dibujar).observe(lienzo);
+  dibujar();
 }
 
 // ---------------------------------------------------------------------
@@ -1173,10 +1314,11 @@ function abrirModal({ titulo, cuerpo, soloLectura, onGuardar, onEliminar }) {
 
 const limpiar = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' && v.trim() === '' ? null : (typeof v === 'string' ? v.trim() : v)]));
 
-function abrirActividad(a, fechaInicial, tipoInicial) {
+// soloConsulta: abre la ficha sin permitir cambios, aunque el usuario pueda editar (Dashboard).
+function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
   const nuevo = !a;
   a = a || { tipo: tipoInicial === 'contenido' ? 'contenido' : 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
-  const lectura = !puedeEditar();
+  const lectura = soloConsulta || !puedeEditar();
   const canales = canalesDe(a);
   // Un editor no elige el responsable de un contenido: queda él mismo
   // (o se mantiene el que ya tenía el contenido, si lo está editando).
@@ -1229,7 +1371,7 @@ function abrirActividad(a, fechaInicial, tipoInicial) {
       ${nuevo ? '' : `
       <section class="materiales-ficha">
         <div class="materiales-cab"><b>Material en el repositorio</b>
-          ${puedeEditar() ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
+          ${!lectura ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
         <div id="act-materiales"><div class="item-sub">Cargando…</div></div>
       </section>`}`,
     onGuardar: (datos) => {
@@ -1258,7 +1400,7 @@ function abrirActividad(a, fechaInicial, tipoInicial) {
     }
     const fijo = Boolean(respFijo) && tipo === 'contenido';
     if (!lectura) form.responsable.disabled = fijo;
-    $('#resp-nota').hidden = !fijo;
+    $('#resp-nota').hidden = !fijo || lectura;
   };
   ajustarTipo(false);
   form.tipo.addEventListener('change', () => ajustarTipo(true));
@@ -1274,7 +1416,7 @@ function abrirActividad(a, fechaInicial, tipoInicial) {
     state.db.listarMateriales({ actividad_id: a.id }).then((lista) => {
       const cont = $('#act-materiales');
       if (!cont) return;
-      cont.innerHTML = lista.length ? lista.map(materialHTML).join('') : '<div class="item-sub">Aún no hay material subido.</div>';
+      cont.innerHTML = lista.length ? lista.map((m) => materialHTML(m, lectura)).join('') : '<div class="item-sub">Aún no hay material subido.</div>';
       enlazarMateriales(cont, lista);
     }).catch(() => { const c = $('#act-materiales'); if (c) c.innerHTML = '<div class="item-sub">El repositorio aún no está activado.</div>'; });
   }
@@ -1412,7 +1554,7 @@ function abrirResultadoSubida(s) {
   if (cm) { cm.disabled = false; cm.onclick = () => copiarTexto(s.url, 'Enlace para medios copiado.'); }
 }
 
-function materialHTML(m) {
+function materialHTML(m, soloLectura = false) {
   const archivos = m.archivos || [];
   return `
   <article class="material" data-material="${m.id}">
@@ -1428,7 +1570,7 @@ function materialHTML(m) {
       <button type="button" class="btn btn-wsp" data-m-wsp>Enviar al WhatsApp</button>
       ${m.copy ? '<button type="button" class="btn btn-sec" data-m-copy>Copiar copy</button>' : ''}
       ${m.destino === 'prensa' && m.carpeta_url ? '<button type="button" class="btn btn-sec" data-m-medios>Copiar enlace para medios</button>' : ''}
-      ${esAdmin() ? '<button type="button" class="btn-link peligro" data-m-borrar>Quitar de la lista</button>' : ''}
+      ${esAdmin() && !soloLectura ? '<button type="button" class="btn-link peligro" data-m-borrar>Quitar de la lista</button>' : ''}
     </div>
   </article>`;
 }

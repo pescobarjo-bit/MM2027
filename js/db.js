@@ -134,9 +134,11 @@ async function crearSupabase(cfg) {
       }
       return data;
     },
+    // Seguidores por día de Facebook e Instagram: { facebook: [{ fecha, total, estimado }], instagram: [...] }.
+    seguidores(rango) { return this.metricas({ ...rango, accion: 'seguidores' }); },
     // Métricas de Facebook e Instagram (función "metricas", lee Windsor.ai).
-    async metricas({ desde, hasta, refrescar = false }) {
-      const { data, error } = await sb.functions.invoke('metricas', { body: { desde, hasta, refrescar } });
+    async metricas({ desde, hasta, refrescar = false, accion }) {
+      const { data, error } = await sb.functions.invoke('metricas', { body: { accion, desde, hasta, refrescar } });
       if (error) {
         let msg = error.message;
         try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
@@ -324,6 +326,20 @@ function crearDemo() {
       if (accion === 'iniciar_subida') return { upload_url: null, demo: true };
       return { id };
     },
+    // Seguidores de ejemplo: Facebook tiene todo el período; Instagram, solo los últimos 30 días.
+    async seguidores({ desde, hasta }) {
+      const DIA = 86400000;
+      const hoy = Math.floor(Date.now() / DIA);
+      const serie = (base, ritmo, atras) => {
+        const puntos = [];
+        for (let n = Math.max(Date.parse(desde) / DIA, hoy - atras); n <= Date.parse(hasta) / DIA; n++) {
+          const total = Math.round(base + (n - hoy) * ritmo + Math.sin(n / 3) * ritmo * 2);
+          puntos.push({ fecha: new Date(n * DIA).toISOString().slice(0, 10), total, estimado: atras < 60 && n < hoy });
+        }
+        return puntos;
+      };
+      return { facebook: serie(52000, 20, 3650), instagram: serie(31000, 8, 29), actualizado: new Date().toISOString(), errores: [], demo: true };
+    },
     // Métricas de ejemplo: números inventados, con la misma forma que la función real.
     async metricas({ desde, hasta }) {
       const mover = (f, m) => {
@@ -358,7 +374,7 @@ function crearDemo() {
       return {
         rangos: {
           actual: { desde, hasta },
-          mes_anterior: { desde: mover(desde, -1), hasta: mover(hasta, -1) },
+          mes_anterior: dias > 62 ? null : { desde: mover(desde, -1), hasta: mover(hasta, -1) },
           anio_anterior: { desde: mover(desde, -12), hasta: mover(hasta, -12) },
         },
         facebook: red(60, 'fb'),

@@ -50,10 +50,6 @@ code { background: rgba(0, 0, 0, .06); padding: 0 .3em; border-radius: 4px; }
 .btn-bloque { width: 100%; margin-top: 8px; }
 .btn-link { background: none; border: 0; color: var(--azul); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
 .btn-link.peligro { color: var(--rojo); }
-.btn-mini {
-  margin-left: auto; width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--borde);
-  background: var(--blanco); cursor: pointer; font-weight: 600; color: var(--azul);
-}
 input, select, textarea {
   font: inherit; color: inherit; padding: 8px; border: 1px solid var(--borde);
   border-radius: 8px; background: var(--blanco); width: 100%;
@@ -117,23 +113,46 @@ nav a.activo { background: var(--azul-osc); }
 .vacio { color: var(--texto-2); padding: 20px; text-align: center; background: var(--fondo); border-radius: 8px; font-size: 14px; }
 
 .panel { background: var(--blanco); border: 1px solid var(--borde); border-radius: var(--radio); padding: 24px; }
-.grid-2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 
 /* ---------- Stats ---------- */
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; margin-bottom: 24px; background: var(--borde); border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; }
+.stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stat { background: var(--blanco); padding: 20px 24px; display: flex; flex-direction: column; }
 .stat-n { font-size: 28px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .stat-t { color: var(--texto-2); font-size: 13px; margin-top: 8px; }
 
-/* ---------- Agenda por día ---------- */
-.dia { border-top: 1px solid var(--borde); padding: 12px 0; }
-.dia:first-of-type { border-top: 0; padding-top: 0; }
-.dia-cab { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
-.dia.pasado .dia-cab > span:first-child { color: var(--texto-2); }
-.dia.es-hoy .dia-cab > span:first-child { color: var(--azul); }
+/* ---------- Agenda de la semana (Dashboard) ---------- */
+.panel-agenda { margin-bottom: 24px; }
+.agenda { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--borde); border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; }
+.ag-dia { background: var(--blanco); padding: 12px 8px; min-width: 0; }
+.ag-dia header { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; }
+.ag-dia h3 { font-size: 14px; font-weight: 600; }
+.ag-dia.pasado h3 { color: var(--texto-2); }
+.ag-dia.es-hoy { background: #f5fbfe; }
+.ag-dia.es-hoy h3 { color: var(--azul); }
+.ag-avisos { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
+.ag-avisos > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ag-item { display: block; width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--borde); padding: 8px 0; cursor: pointer; }
+.ag-item:hover .ag-titulo { color: var(--azul); }
+.ag-item .estado { margin-left: 0; }
+.ag-item.estado-cancelada .ag-titulo { text-decoration: line-through; }
+.ag-titulo { font-size: 13px; line-height: 1.35; margin-bottom: 4px; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.ag-titulo time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ag-titulo .ico { width: 12px; height: 12px; vertical-align: -1px; }
+.ag-mas { font-size: 13px; }
 .dia-vacio { color: var(--texto-2); font-size: 13px; }
 .badge-hoy { background: var(--coral); color: var(--texto); font-size: 12px; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
-.efes { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+@media (max-width: 1100px) {
+  .agenda { grid-template-columns: 1fr; }
+  .ag-dia { display: grid; grid-template-columns: 96px minmax(0, 1fr); column-gap: 12px; padding: 8px 12px; }
+  .ag-dia header { grid-row: 1 / span 2; align-items: flex-start; justify-content: flex-start; flex-wrap: wrap; align-content: flex-start; }
+  .ag-avisos { margin: 0 0 4px; }
+  .ag-avisos:empty { display: none; }
+  .ag-lista { grid-column: 2; }
+  .ag-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .ag-item:first-child { border-top: 0; padding-top: 0; }
+  .ag-item .estado { flex-shrink: 0; }
+}
 
 /* ---------- Tarjetas ---------- */
 .item {
@@ -268,7 +287,7 @@ nav a.activo { background: var(--azul-osc); }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
-  .grid-2, .cal-layout { grid-template-columns: 1fr; }
+  .cal-layout { grid-template-columns: 1fr; }
   .cal-detalle { position: static; }
 }
 @media (max-width: 800px) {
@@ -286,9 +305,8 @@ nav a.activo { background: var(--azul-osc); }
   .sidebar.abierto .usuario { display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px; }
   nav a { min-height: 44px; }
   .vista { padding: 16px; }
-  .stats { grid-template-columns: repeat(6, 1fr); }
-  .stat { grid-column: span 2; padding: 16px; }
-  .stat:nth-child(-n+2) { grid-column: span 3; }
+  .stats-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat { padding: 16px; }
   .panel { padding: 16px; }
   h1 { font-size: 20px; }
   .cal-celda { min-height: 64px; }
@@ -424,9 +442,29 @@ nav a.activo { background: var(--azul-osc); }
 .carpeta-drive { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; background: var(--azul-claro); color: var(--azul); text-decoration: none; font-size: 13px; white-space: nowrap; }
 .carpeta-drive:hover { text-decoration: underline; }
 
-/* Pantalla de inicio: selector de período y métricas de redes */
-.tabs-periodo .tab { border: 0; border-radius: 4px; min-height: 28px; white-space: nowrap; }
-.tabs-periodo { margin-bottom: 0; gap: 0; flex-wrap: nowrap; padding: 3px; background: var(--blanco); border: 1px solid var(--borde); border-radius: 8px; }
+/* Dashboard: seguidores por día y métricas de redes */
+.seg-redes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin-top: 16px; }
+.seg-red { min-width: 0; }
+.seg-red h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.seg-resumen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 12px; font-size: 13px; color: var(--texto-2); }
+.seg-resumen b { font-size: 20px; color: var(--texto); }
+.seg-lienzo { position: relative; height: 240px; cursor: crosshair; touch-action: pan-y; border-radius: 4px; }
+.seg-lienzo svg { display: block; position: absolute; inset: 0; }
+.seg-lienzo text { font-size: 12px; fill: var(--texto-2); font-variant-numeric: tabular-nums; }
+.seg-malla { stroke: var(--borde); stroke-width: 1; }
+.seg-linea { fill: none; stroke: var(--azul); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.seg-linea.aprox { stroke-dasharray: 2 5; }
+.seg-punto { fill: var(--azul); stroke: var(--blanco); stroke-width: 2; }
+.seg-guia[hidden] { display: none; }
+.seg-guia line { stroke: var(--texto-2); stroke-width: 1; }
+.seg-globo { position: absolute; transform: translateX(-50%); pointer-events: none; white-space: nowrap; background: var(--blanco); border: 1px solid var(--borde); border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, .1); padding: 8px 12px; font-size: 13px; z-index: 1; }
+.seg-globo b { font-size: 15px; }
+.seg-globo span { color: var(--texto-2); font-size: 12px; }
+.seg-tabla { margin-top: 8px; font-size: 13px; }
+.seg-tabla summary { cursor: pointer; color: var(--azul); }
+.seg-tabla > div { max-height: 240px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--borde); border-radius: 8px; }
+.seg-tabla td { font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .seg-redes { grid-template-columns: minmax(0, 1fr); } }
 .metricas { margin-bottom: 20px; }
 .met-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 8px; }
 .met-cab h2 { margin: 0; }
