@@ -142,6 +142,21 @@ async function crearSupabase(cfg) {
       }
       return data;
     },
+    // Dirección pública de una miniatura guardada en Supabase Storage.
+    urlMiniatura(archivo) { return sb.storage.from('miniaturas').getPublicUrl(archivo).data.publicUrl; },
+    // Busca las imágenes que falten en un período (función "miniaturas"): { miniaturas, fallidos, pendientes, errores }.
+    async buscarMiniaturas({ desde, hasta, omitir = [] }) {
+      const { data, error } = await sb.functions.invoke('miniaturas', { body: { desde, hasta, omitir } });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+        if (/Failed to send|NetworkError|Load failed/i.test(msg)) {
+          msg = 'Revisa que la función "miniaturas" esté publicada en Supabase.';
+        }
+        throw new Error(msg);
+      }
+      return data;
+    },
     // Seguidores por día de Facebook e Instagram: { facebook: [{ fecha, total, estimado }], instagram: [...] }.
     seguidores(rango) { return this.metricas({ ...rango, accion: 'seguidores' }); },
     // Métricas de Facebook e Instagram (función "metricas", lee Windsor.ai).
@@ -255,6 +270,10 @@ function crearDemo() {
     async eliminarActividad(id) {
       datos.actividades = datos.actividades.filter((a) => a.id !== id); guardar();
     },
+
+    // En demo no hay función: la miniatura es una dirección de imagen o nada.
+    urlMiniatura(archivo) { return archivo; },
+    async buscarMiniaturas() { return { miniaturas: {}, fallidos: [], pendientes: 0, errores: [] }; },
 
     async listarEfemerides() {
       return [...datos.efemerides].sort((a, b) => a.mes - b.mes || a.dia - b.dia);

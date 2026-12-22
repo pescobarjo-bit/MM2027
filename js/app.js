@@ -1096,6 +1096,45 @@ function calendarioContenidos(lista, mes) {
   </section>`;
 }
 
+// Miniatura cuadrada de un contenido. Sin imagen queda un recuadro gris, para que las fichas se alineen.
+// Si la base de datos aún no tiene la columna "miniatura" (undefined), no se muestra nada.
+function miniaturaHTML(a) {
+  if (a.miniatura === undefined) return '';
+  const vacia = `<span class="mini mini-vacia">${icono('contenido')}</span>`;
+  if (!a.miniatura) return vacia;
+  const img = `<img class="mini" src="${esc(state.db.urlMiniatura(a.miniatura))}" alt="" width="128" height="128" loading="lazy">`;
+  const enlace = enlacesDe(a)[0];
+  return enlace
+    ? `<a href="${esc(enlace.url)}" target="_blank" rel="noopener" aria-label="Ver publicación: ${esc(a.titulo)}">${img}</a>` : img;
+}
+
+// Trae las miniaturas que falten en un mes ("YYYY-MM"). Se intenta una vez por visita y solo si puede editar.
+const mesesBuscados = new Set();
+async function completarMiniaturas(mes, lista) {
+  const falta = lista.some((a) => a.fecha.startsWith(mes) && a.miniatura === null && (a.enlace_facebook || a.enlace_instagram));
+  if (!puedeEditar() || !falta || mesesBuscados.has(mes)) return;
+  mesesBuscados.add(mes);
+  const [y, m] = mes.split('-').map(Number);
+  const omitir = [];
+  try {
+    for (let pendientes = 1; pendientes > 0;) {
+      const res = await state.db.buscarMiniaturas({ desde: `${mes}-01`, hasta: iso(new Date(y, m, 0)), omitir });
+      omitir.push(...res.fallidos);
+      pendientes = res.pendientes;
+      for (const [id, archivo] of Object.entries(res.miniaturas)) {
+        const a = state.cache.get(id);
+        if (!a) continue;
+        a.miniatura = archivo;
+        // Si la ficha está abierta, la imagen aparece sin tener que cerrarla.
+        const hueco = $(`[data-mini="${id}"]`);
+        if (hueco) hueco.innerHTML = miniaturaHTML(a);
+      }
+    }
+  } catch (e) {
+    if (esAdmin()) toast(`No se pudieron traer las miniaturas. ${e.message}`, 'error');
+  }
+}
+
 // Ventana de lectura con los contenidos de un día. "elegido": id del que se presionó.
 function abrirDiaContenidos(fecha, lista, elegido, drive) {
   const puede = puedeEditarTipo('contenido');
@@ -1105,10 +1144,15 @@ function abrirDiaContenidos(fecha, lista, elegido, drive) {
     const largo = texto.length > 260 || texto.split('\n').length > 5;
     return `
     <article class="dia-cont ${a.id === elegido ? 'elegido' : ''}" data-ficha="${a.id}">
+      <div class="dia-cuerpo">
+      <div class="dia-info">
       <div class="item-meta">${redesDe(a).map(logoRed).join('')}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
         ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}${seccion && seccion !== a.categoria ? `<span class="tag">${esc(seccion)}</span>` : ''}${a.responsable ? `<span class="tag">${esc(a.responsable)}</span>` : ''}${estadoTag(a)}</div>
       <h4>${esc(a.titulo)}</h4>
       ${texto ? `<p class="dia-texto ${largo ? 'corto' : ''}">${esc(texto)}</p>${largo ? '<button type="button" class="btn-link" data-texto aria-expanded="false">Ver texto completo</button>' : ''}` : ''}
+      </div>
+      <div class="dia-mini" data-mini="${a.id}">${miniaturaHTML(a)}</div>
+      </div>
       <div class="dia-acciones">
         ${enlacesDe(a).map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}
         ${drive(a)}
@@ -1242,7 +1286,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
 
   const pintar = () => {
     const res = filtrar();
-    if (enCal) { $('#hist-res').innerHTML = calendarioContenidos(res, parse(f.mes)); return; }
+    if (enCal) { $('#hist-res').innerHTML = calendarioContenidos(res, parse(f.mes)); completarMiniaturas(f.mes.slice(0, 7), todas); return; }
     let mesActual = '';
     $('#hist-res').innerHTML = `
       <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
