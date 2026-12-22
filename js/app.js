@@ -1135,6 +1135,67 @@ async function completarMiniaturas(mes, lista) {
   }
 }
 
+// Botón "Actualizar" de Contenidos: trae desde Facebook e Instagram lo publicado en el año en curso.
+// Va mes por mes, del más reciente al más antiguo, y sigue aunque se cambie de sección.
+const MESES_A_LA_VEZ = 2;
+const actualizacion = { activa: false, listos: 0, total: 0, resultado: null };
+
+function pintarActualizacion() {
+  const { activa, listos, total, resultado: r } = actualizacion;
+  const btn = $('#btn-actualizar');
+  if (btn) {
+    btn.disabled = activa;
+    btn.textContent = activa ? `Actualizando ${listos} de ${total} meses` : 'Actualizar';
+  }
+  const caja = $('#act-resultado');
+  if (!caja) return;
+  caja.hidden = !activa && !r;
+  if (activa) {
+    caja.innerHTML = '<p>Buscando publicaciones de este año en Facebook e Instagram. Puede tardar varios minutos: no cierres ni recargues la página.</p>';
+    return;
+  }
+  if (!r) return;
+  const n = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
+  caja.innerHTML = `
+    <p><b>${r.nuevos || r.completados ? `${n(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${n(r.completados, 'completado', 'completados')}.`
+      : r.fallas.length ? 'No se agregaron contenidos.' : 'Todo está al día.'}</b></p>
+    ${r.fallas.length ? `<p class="act-falla">No se pudo leer: ${esc(r.fallas.map((x) => MESES[x.mes]).join(', '))}. Presiona Actualizar para intentarlo de nuevo. <small>${esc(r.fallas[0].msg)}</small></p>` : ''}
+    ${r.dudosos.length ? `<details><summary>${n(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
+      <ul>${r.dudosos.map((x) => `<li>${fechaCorta(x.fecha)} · <a href="${esc(x.enlace)}" target="_blank" rel="noopener">${esc(x.titulo)}</a></li>`).join('')}</ul></details>` : ''}`;
+}
+
+async function actualizarContenidos() {
+  if (actualizacion.activa || !puedeEditarTipo('contenido')) return;
+  const h = hoy();
+  const meses = Array.from({ length: h.getMonth() + 1 }, (_, i) => h.getMonth() - i);
+  const r = { nuevos: 0, completados: 0, dudosos: [], fallas: [] };
+  Object.assign(actualizacion, { activa: true, listos: 0, total: meses.length, resultado: null });
+  pintarActualizacion();
+  const trabajar = async () => {
+    for (let m = meses.shift(); m !== undefined; m = meses.shift()) {
+      const fin = new Date(h.getFullYear(), m + 1, 0);
+      try {
+        const x = await state.db.actualizarContenidos({ desde: iso(new Date(h.getFullYear(), m, 1)), hasta: iso(fin > h ? h : fin) });
+        r.nuevos += x.nuevos;
+        r.completados += x.completados;
+        r.dudosos.push(...x.dudosos);
+      } catch (e) {
+        r.fallas.push({ mes: m, msg: e.message });
+      }
+      actualizacion.listos += 1;
+      pintarActualizacion();
+    }
+  };
+  await Promise.all(Array.from({ length: MESES_A_LA_VEZ }, trabajar));
+  r.dudosos.sort((a, b) => b.fecha.localeCompare(a.fecha));
+  r.fallas.sort((a, b) => a.mes - b.mes);
+  Object.assign(actualizacion, { activa: false, resultado: r });
+  mesesBuscados.clear(); // las publicaciones nuevas aún no tienen imagen
+  // Si hay una ficha abierta no se redibuja, para no perder lo que se está escribiendo.
+  if (location.hash.startsWith('#/contenidos') && !$('.modal')) router();
+  else pintarActualizacion();
+}
+
 // Ventana de lectura con los contenidos de un día. "elegido": id del que se presionó.
 function abrirDiaContenidos(fecha, lista, elegido, drive) {
   const puede = puedeEditarTipo('contenido');
@@ -1239,8 +1300,10 @@ async function vistaHistorico(v, tipo = 'actividad') {
     <div class="cab-acciones">
       ${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}
       ${puedeEditarTipo(tipo) ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
+      ${esCont && puedeEditarTipo(tipo) ? '<button class="btn btn-verde" id="btn-actualizar" title="Traer lo publicado este año en Facebook e Instagram">Actualizar</button>' : ''}
     </div>
   </header>
+  ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
   ${esCont ? `<div class="tabs" role="group" aria-label="Forma de ver los contenidos">${Object.entries(VISTAS_CONT).map(([k, t]) =>
     `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-cont="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>` : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
@@ -1256,6 +1319,11 @@ async function vistaHistorico(v, tipo = 'actividad') {
     </div>` : ''}
   </div>
   <div id="hist-res"></div>`;
+
+  if (esCont) {
+    pintarActualizacion();
+    $('#btn-actualizar')?.addEventListener('click', actualizarContenidos);
+  }
 
   const filtrar = () => {
     const q = f.q.trim().toLowerCase();

@@ -1,5 +1,6 @@
 // =====================================================================
 // Función "miniaturas" (Supabase Edge Function)
+// 1) Imágenes. 2) Contenidos nuevos (acción "contenidos", más abajo).
 // Busca en Windsor.ai la imagen de los contenidos publicados y guarda una
 // copia en Supabase Storage (bucket "miniaturas"). Los enlaces de imagen de
 // Facebook e Instagram caducan a los pocos días, por eso se copian.
@@ -10,6 +11,12 @@
 // POST JSON { desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', omitir?: [id] }  (máximo 31 días)
 //   -> { miniaturas: { [id]: archivo | '' }, fallidos: [id], pendientes: n, errores: [] }
 // Trabaja por tandas: mientras "pendientes" sea mayor que 0, se vuelve a llamar.
+//
+// POST JSON { accion: 'contenidos', desde, hasta }  (botón "Actualizar" de Contenidos, máximo 31 días)
+//   -> { nuevos: n, completados: n, dudosos: [{ fecha, titulo, enlace }] }
+// Registra las publicaciones que falten y completa los enlaces vacíos de las que
+// ya están. No borra nada ni cambia un dato escrito. Escribe con la sesión de
+// quien presiona el botón, así que rigen los permisos (RLS) de su rol.
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -32,6 +39,10 @@ const cors = (origin: string) => ({
 type Fila = Record<string, unknown>;
 export type Contenido = { id: string; fecha: string; titulo: string; enlace_facebook: string | null; enlace_instagram: string | null };
 export type Publicacion = { clave: string; fecha: string; texto: string; imagen: string };
+
+// Las dos acciones piden los mismos campos, para compartir la memoria de consultas.
+const CAMPOS_FB = ['post_id', 'post_created_time', 'post_message', 'permalink_url', 'full_picture'];
+const CAMPOS_IG = ['media_id', 'timestamp', 'media_permalink', 'media_caption', 'media_thumbnail_url', 'media_url'];
 
 const cache = new Map<string, { vence: number; filas: Fila[] }>();
 
@@ -146,6 +157,200 @@ async function descargar(url: string): Promise<{ datos: ArrayBuffer; tipo: strin
   }
 }
 
+// --- Contenidos nuevos (acción "contenidos") ----------------------------
+type Registrado = Contenido & { canal: string | null; estado: string };
+type Red = 'fb' | 'ig';
+export type Pub = { red: Red; clave: string; fecha: string; hora: string; ms: number; texto: string; enlace: string };
+// Una publicación compartida en las dos redes, o repetida en una, es un solo contenido.
+export type Grupo = { pubs: Pub[]; fecha: string; ms: number };
+
+const HORA = 3_600_000;
+const letras = (s: string) => (s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[a-z0-9]+/g) || []).join('');
+const mismoTexto = (a: string, b: string) => {
+  const [x, y] = [letras(a).slice(0, 60), letras(b).slice(0, 60)];
+  return x.length >= 12 && x === y;
+};
+const enlaceDe = (g: Grupo, red: Red) => g.pubs.find((p) => p.red === red)?.enlace || null;
+
+export function agrupar(pubs: Pub[]): Grupo[] {
+  const grupos: Grupo[] = [];
+  for (const p of [...pubs].sort((a, b) => a.ms - b.ms)) {
+    const g = grupos.find((x) => x.pubs.some((q) => {
+      const dif = p.ms - q.ms;
+      if (dif <= 24 * HORA && mismoTexto(p.texto, q.texto)) return true;
+      // Con el texto cambiado o sin texto: la misma pieza sale en ambas redes casi al mismo tiempo.
+      return p.red !== q.red && !x.pubs.some((o) => o.red === p.red) && dif <= HORA / 20
+        && ((!letras(p.texto) && !letras(q.texto)) || parecido(p.texto, q.texto) >= 0.5);
+    }));
+    if (g) g.pubs.push(p);
+    else grupos.push({ pubs: [p], fecha: p.fecha, ms: p.ms });
+  }
+  return grupos;
+}
+
+// Reparte los grupos entre los contenidos que ya existen. "dudosos": publicaciones que
+// podrían ser un contenido ya registrado cuyo enlace no indica cuál es.
+export function repartir(contenidos: Contenido[], grupos: Grupo[]) {
+  const porClave = new Map<string, Contenido>();
+  for (const c of contenidos) {
+    for (const k of [claveDe(c.enlace_facebook), claveDe(c.enlace_instagram)]) if (k && !porClave.has(k)) porClave.set(k, c);
+  }
+  const pares: { c: Contenido; g: Grupo }[] = [];
+  const conFb = new Set<string>(); // contenidos cuya publicación de Facebook ya se identificó
+  const conIg = new Set<string>();
+  const anotar = (c: Contenido, g: Grupo) => {
+    pares.push({ c, g });
+    if (enlaceDe(g, 'fb')) conFb.add(c.id);
+    if (enlaceDe(g, 'ig')) conIg.add(c.id);
+  };
+  let libres: Grupo[] = [];
+  for (const g of grupos) {
+    const suyos = new Set(g.pubs.map((p) => porClave.get(p.clave)).filter((c): c is Contenido => Boolean(c)));
+    if (suyos.size) suyos.forEach((c) => anotar(c, g));
+    else libres.push(g);
+  }
+
+  // Sin enlace en común: se compara el título con el texto de la publicación.
+  const admite = (c: Contenido, g: Grupo) =>
+    (!enlaceDe(g, 'fb') || (!conFb.has(c.id) && !claveDe(c.enlace_facebook)))
+    && (!enlaceDe(g, 'ig') || (!conIg.has(c.id) && !claveDe(c.enlace_instagram)));
+  const opciones = libres.flatMap((g) => contenidos.filter((c) => admite(c, g)).map((c) => {
+    const sinEnlaces = !c.enlace_facebook && !c.enlace_instagram;
+    const dias = Math.abs(aDias(g.fecha) - aDias(c.fecha));
+    const nota = Math.max(...g.pubs.map((p) => parecido(c.titulo, p.texto)));
+    // Un contenido sin enlaces (programado, por ejemplo) exige que esté todo el título, con dos palabras o más.
+    const sirve = dias <= 1 && nota >= (dias || sinEnlaces ? 0.99 : 0.5) && (!sinEnlaces || palabras(c.titulo).length >= 2);
+    return sirve ? { c, g, dias, nota } : null;
+  })).filter((x) => x !== null).sort((a, b) => a.dias - b.dias || b.nota - a.nota);
+  const tomados = new Set<Grupo>();
+  const vistos = new Set<string>();
+  for (const { c, g } of opciones) {
+    if (tomados.has(g) || vistos.has(c.id)) continue;
+    tomados.add(g);
+    vistos.add(c.id);
+    anotar(c, g);
+  }
+  libres = libres.filter((g) => !tomados.has(g));
+
+  // Contenidos con un enlace de Facebook que no se pudo identificar: una publicación suelta
+  // de esos días puede ser la suya. Se informa en vez de registrarla dos veces.
+  const resueltos = new Set(contenidos.filter((c) => conFb.has(c.id)).map((c) => c.enlace_facebook));
+  const inciertos = contenidos.filter((c) => c.enlace_facebook && !claveDe(c.enlace_facebook) && !resueltos.has(c.enlace_facebook));
+  const esDudoso = (g: Grupo) => inciertos.some((c) => Math.abs(aDias(c.fecha) - aDias(g.fecha)) <= 1);
+  return { pares, nuevos: libres.filter((g) => !esDudoso(g)), dudosos: libres.filter(esDudoso) };
+}
+
+// Un título en mayúsculas pasa a minúsculas. Los nombres propios se reconocen porque
+// en el resto del texto aparecen solo con mayúscula inicial.
+function sinGritar(titulo: string, texto: string): string {
+  if (/\p{Ll}/u.test(titulo)) return titulo;
+  const resto = new Set(texto.match(/\p{L}+/gu) || []);
+  const t = titulo.toLowerCase().replace(/\p{L}+/gu, (p) => {
+    const nombre = p[0].toUpperCase() + p.slice(1);
+    return p === 'linares' || (p.length > 3 && resto.has(nombre) && !resto.has(p)) ? nombre : p;
+  });
+  return t.replace(/\p{L}/u, (l) => l.toUpperCase());
+}
+
+// Título: primera frase del texto, sin letras decoradas, íconos ni almohadillas.
+export function tituloDe(texto: string): string {
+  const lineas = texto.normalize('NFKC').replace(/[^\p{L}\p{N}\p{P}\p{Zs}\n$+°]/gu, '').split('\n')
+    .map((l) => l.replace(/#/g, '').replace(/\s+/g, ' ').replace(/^[^\p{L}\p{N}¡¿«"(]+/u, '').trim());
+  const linea = lineas.find((l) => /\p{L}{2}/u.test(l));
+  if (!linea) return 'Publicación sin texto';
+  const frase = linea.match(/^.{12,}?[.!?](?=\s|$)/u)?.[0] || linea;
+  const corta = frase.length <= 90 ? frase : `${frase.slice(0, 90).replace(/\s+\S*$/, '')}…`;
+  return sinGritar(corta.replace(/[\s.,:;|-]+$/u, ''), texto.normalize('NFKC'));
+}
+
+// Identificador fijo por publicación: dos personas que actualizan a la vez no la registran dos veces.
+async function idDe(clave: string): Promise<string> {
+  const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mm2027:${clave}`))).slice(0, 16);
+  b[6] = (b[6] & 0x0f) | 0x80;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
+const aPub = (red: Red, enlace: unknown, cuando: unknown, texto: unknown, respaldo = ''): Pub => {
+  const ms = Date.parse(String(cuando || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  const hora = isNaN(ms) ? '' : new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' });
+  const url = String(enlace || '');
+  return { red, clave: claveDe(url) || respaldo, fecha: diaChile(cuando), hora, ms, texto: String(texto || '').trim(), enlace: url };
+};
+
+async function actualizarContenidos(req: Request, jwt: string, desde: string, hasta: string) {
+  const d = sumarDias(desde, -1);
+  const h = sumarDias(hasta, 1);
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, req.headers.get('apikey') || Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
+  // Si falla una red no se sigue: sin las dos no se sabe qué publicaciones son la misma.
+  const [fb, ig, { data, error }] = await Promise.all([
+    windsor('facebook_organic', CAMPOS_FB, d, h),
+    windsor('instagram', CAMPOS_IG, d, h),
+    db.from('actividades').select('id, fecha, titulo, canal, estado, enlace_facebook, enlace_instagram')
+      .eq('tipo', 'contenido').gte('fecha', sumarDias(d, -1)).lte('fecha', sumarDias(h, 1)).order('fecha').order('id'),
+  ]);
+  if (error) throw new Error(error.message);
+  const contenidos = data as Registrado[];
+  if (contenidos.some((c) => c.enlace_facebook && c.fecha >= desde && c.fecha <= hasta) && !fb.length) {
+    throw new Error('Windsor.ai no entregó publicaciones de Facebook.');
+  }
+
+  const pubs = [
+    ...fb.map((p) => aPub('fb', p.permalink_url, p.post_created_time, p.post_message, `fb:${String(p.post_id || '').split('_').pop()}`)),
+    ...ig.map((p) => aPub('ig', p.media_permalink, p.timestamp, p.media_caption)),
+  ].filter((p) => p.clave && p.fecha && p.enlace);
+  const { pares, nuevos, dudosos } = repartir(contenidos, agrupar(pubs));
+  const enPeriodo = (x: { fecha: string }) => x.fecha >= desde && x.fecha <= hasta;
+
+  // Completar: solo campos vacíos. Un contenido programado que ya está en la red pasa a publicado.
+  const cambios = new Map<string, Record<string, string>>();
+  for (const { c, g } of pares) {
+    if (!enPeriodo(c)) continue;
+    const r = c as Registrado;
+    const cambio: Record<string, string> = cambios.get(c.id) || {};
+    const canales = (cambio.canal ?? r.canal ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    for (const [red, campo, nombre] of [['fb', 'enlace_facebook', 'Facebook'], ['ig', 'enlace_instagram', 'Instagram']] as const) {
+      const enlace = enlaceDe(g, red);
+      if (!enlace || r[campo] || cambio[campo]) continue;
+      cambio[campo] = enlace;
+      if (!canales.includes(nombre)) canales.push(nombre);
+      cambio.canal = canales.join(', ');
+    }
+    if (r.estado === 'planificada') cambio.estado = 'publicada';
+    if (Object.keys(cambio).length) cambios.set(c.id, cambio);
+  }
+  const lista = [...cambios];
+  for (let i = 0; i < lista.length; i += EN_PARALELO) {
+    const res = await Promise.all(lista.slice(i, i + EN_PARALELO).map(([id, cambio]) => db.from('actividades').update(cambio).eq('id', id)));
+    const mala = res.find((x) => x.error);
+    if (mala) throw new Error(mala.error!.message);
+  }
+
+  const filas = await Promise.all(nuevos.filter(enPeriodo).map(async (g) => {
+    const enlaces = { enlace_facebook: enlaceDe(g, 'fb'), enlace_instagram: enlaceDe(g, 'ig') };
+    const texto = g.pubs.find((p) => p.texto)?.texto || '';
+    return {
+      id: await idDe(g.pubs[0].clave), tipo: 'contenido', estado: 'publicada', fecha: g.fecha, hora: g.pubs[0].hora,
+      titulo: tituloDe(texto), descripcion: texto || null, ...enlaces,
+      canal: [enlaces.enlace_facebook && 'Facebook', enlaces.enlace_instagram && 'Instagram'].filter(Boolean).join(', '),
+    };
+  }));
+  let creados = 0;
+  if (filas.length) {
+    const r = await db.from('actividades').upsert(filas, { onConflict: 'id', ignoreDuplicates: true }).select('id');
+    if (r.error) throw new Error(r.error.message);
+    creados = r.data.length;
+  }
+  return {
+    nuevos: creados, completados: cambios.size,
+    dudosos: dudosos.filter(enPeriodo).map((g) => ({
+      fecha: g.fecha, titulo: tituloDe(g.pubs.find((p) => p.texto)?.texto || ''), enlace: g.pubs[0].enlace,
+    })),
+  };
+}
+
 async function atender(req: Request): Promise<{ estado: number; cuerpo: unknown }> {
   const jwt = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -153,11 +358,12 @@ async function atender(req: Request): Promise<{ estado: number; cuerpo: unknown 
   if (error || !u?.user) return { estado: 401, cuerpo: { error: 'Sesión no válida.' } };
   const { data: perfil } = await db.from('perfiles').select('rol').eq('id', u.user.id).maybeSingle();
   if (!perfil || !['editor', 'admin'].includes(perfil.rol)) {
-    return { estado: 403, cuerpo: { error: 'Tu cuenta no puede buscar miniaturas.' } };
+    return { estado: 403, cuerpo: { error: 'Tu cuenta no puede actualizar los contenidos.' } };
   }
 
-  const { desde, hasta, omitir } = await req.json();
+  const { accion, desde, hasta, omitir } = await req.json();
   if (!valida(desde) || !valida(hasta) || desde > hasta || aDias(hasta) - aDias(desde) > 31) throw new Error('Fechas no válidas.');
+  if (accion === 'contenidos') return { estado: 200, cuerpo: await actualizarContenidos(req, jwt, desde, hasta) };
   const saltar = new Set(Array.isArray(omitir) ? omitir.map(String) : []);
 
   const { data, error: errorLista } = await db.from('actividades')
@@ -182,16 +388,16 @@ async function atender(req: Request): Promise<{ estado: number; cuerpo: unknown 
   };
   const [fb, ig] = await Promise.all([
     seguro(lista.some((c) => c.enlace_facebook), () =>
-      windsor('facebook_organic', ['post_id', 'post_created_time', 'post_message_oneline', 'permalink_url', 'full_picture'], d, h)),
+      windsor('facebook_organic', CAMPOS_FB, d, h)),
     seguro(lista.some((c) => c.enlace_instagram), () =>
-      windsor('instagram', ['media_id', 'timestamp', 'media_permalink', 'media_thumbnail_url', 'media_url'], d, h)),
+      windsor('instagram', CAMPOS_IG, d, h)),
   ]);
   if (errores.length && !fb.length && !ig.length) throw new Error(errores[0]);
 
   const publicaciones: Publicacion[] = [
     ...fb.map((p) => ({
       clave: claveDe(p.permalink_url) || `fb:${String(p.post_id || '').split('_').pop()}`,
-      fecha: diaChile(p.post_created_time), texto: String(p.post_message_oneline || ''), imagen: String(p.full_picture || ''),
+      fecha: diaChile(p.post_created_time), texto: String(p.post_message || ''), imagen: String(p.full_picture || ''),
     })),
     ...ig.map((p) => ({
       clave: claveDe(p.media_permalink) || '', fecha: diaChile(p.timestamp), texto: '',
