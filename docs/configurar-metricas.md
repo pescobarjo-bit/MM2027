@@ -1,6 +1,6 @@
 # Configurar las métricas de redes (Windsor.ai)
 
-La pantalla de **Inicio** muestra las métricas de Facebook e Instagram del Alcalde. Los datos vienen de Windsor.ai. Para que la clave de Windsor no quede visible en la página, la consulta la hace una función de Supabase llamada `metricas`.
+El **Dashboard** muestra las métricas de Facebook e Instagram del Alcalde. Los datos vienen de Windsor.ai. Para que la clave de Windsor no quede visible en la página, la consulta la hace una función de Supabase llamada `metricas`.
 
 Esta configuración se hace una sola vez y toma unos 10 minutos.
 
@@ -27,8 +27,31 @@ Esta configuración se hace una sola vez y toma unos 10 minutos.
 ## 4. Probar
 
 1. Abre la plataforma y presiona **Ctrl+F5**.
-2. En **Inicio** debe aparecer el panel **Redes sociales** con los totales y los TOP 5.
-3. Usa los botones **Esta semana** y **Este mes** para cambiar el período.
+2. En el **Dashboard** debe aparecer el panel **Redes sociales** con los totales y los TOP 5.
+3. Usa los botones **Esta semana**, **Este mes**, **El mes anterior**, **Próximo mes** y **Este año** para cambiar el período.
+
+## 5. Activar los gráficos de seguidores
+
+Haz estos dos pasos en este orden. Si la función `metricas` ya estaba publicada, no tienes que repetir los pasos 1 a 3.
+
+**5.1. Crear la tabla que guarda el historial de Instagram**
+
+1. Abre https://supabase.com/dashboard/project/nvbsrcmumrmbyhabtevl/sql/new
+2. Pega todo el contenido de `supabase/seguidores.sql` y presiona **Run**.
+3. Debe aparecer **Success. No rows returned**.
+
+**5.2. Volver a publicar la función**
+
+1. Abre https://supabase.com/dashboard/project/nvbsrcmumrmbyhabtevl/functions/metricas/code
+2. Borra todo el código. Pega el contenido de `supabase/functions/metricas/index.ts`.
+3. Presiona **Deploy updates**.
+4. Revisa en **Details** que **Verify JWT** siga desactivado.
+
+De dónde sale cada dato:
+
+- **Facebook** entrega el total de seguidores de cada día (`page_follows`), también de meses anteriores. El último día disponible es ayer.
+- **Instagram** entrega solo el total de hoy (`followers_count`) y los movimientos de los últimos 30 días. Con los que llegaron (`follower_count_1d`) y los que se fueron (`follows_and_unfollows` menos los que llegaron) la función calcula los días anteriores. Esos días se ven con línea punteada y el signo ≈.
+- Cada vez que alguien abre el Dashboard, la función guarda los días de Instagram en la tabla. El historial crece desde la primera consulta. Si nadie abre el Dashboard durante más de 28 días, los días anteriores a ese plazo quedan sin dato.
 
 ## Qué muestra
 
@@ -39,9 +62,9 @@ Esta configuración se hace una sola vez y toma unos 10 minutos.
 | TOP visualizaciones | Impresiones de cada publicación (`post_impressions`) | Visualizaciones de cada publicación (`media_views`) |
 | TOP interacciones | Reacciones, comentarios y compartidos (`post_engagements`) | Me gusta, comentarios, guardados y compartidos (`media_engagement`) |
 
-- **Período actual:** desde el lunes (semana) o desde el día 1 (mes) hasta hoy.
-- **Mes anterior:** las mismas fechas, un mes antes. Por ejemplo, del 1 al 21 de diciembre se compara con el 1 al 21 de noviembre.
-- **Año anterior:** las mismas fechas, un año antes.
+- **Período actual:** desde el primer día del período hasta hoy, o hasta el último día si el período ya terminó. En **Próximo mes** aún no hay datos de redes.
+- **Un mes antes:** las mismas fechas, un mes antes. En **Este año** no se compara, porque los períodos se traslapan. Por ejemplo, del 1 al 21 de diciembre se compara con el 1 al 21 de noviembre.
+- **Un año antes:** las mismas fechas, un año antes.
 - Los TOP 5 consideran las publicaciones hechas dentro del período.
 - La función guarda el resultado por 1 hora. El botón **Actualizar** vuelve a consultar Windsor.ai.
 
@@ -49,5 +72,7 @@ Esta configuración se hace una sola vez y toma unos 10 minutos.
 
 - **"Falta el secreto WINDSOR_API_KEY en Supabase"**: repite el paso 3.
 - **"No se pudo conectar con las métricas"**: la función no está publicada o tiene otro nombre (paso 2).
+- **"Falta publicar la nueva versión de la función"**: repite el paso 5.2.
+- **"Falta la tabla seguidores_diarios"**: repite el paso 5.1.
 - **"Sesión no válida"**: revisa que **Verify JWT** esté desactivado (paso 2.5).
 - **"Windsor.ai (...) respondió 401" o "403"**: la clave es incorrecta, o el plan de Windsor.ai no incluye acceso por API.

@@ -19,7 +19,7 @@ Plataforma interna del equipo de comunicaciones del Alcalde Mario Meza (Linares,
 | `css/styles.css` | Estilos. Paleta en variables CSS (`--azul` #0069B3, `--celeste` #00A7E7, `--coral` #FF6A4D). |
 | `supabase/*.sql` | Esquema, permisos y cargas de datos. Pablo los ejecuta en el SQL Editor. |
 | `supabase/functions/drive` | Edge Function: sube material a Google Drive (secretos `GOOGLE_*`). |
-| `supabase/functions/metricas` | Edge Function: métricas de Facebook e Instagram desde Windsor.ai (secreto `WINDSOR_API_KEY`). |
+| `supabase/functions/metricas` | Edge Function: métricas y seguidores por día de Facebook e Instagram desde Windsor.ai (secreto `WINDSOR_API_KEY`). Guarda el historial de Instagram en `seguidores_diarios`. |
 | `docs/` | Guías paso a paso para Pablo (Drive, métricas). |
 | `privacidad.html` | Política de privacidad (la exige la pantalla de consentimiento de Google). |
 
@@ -53,6 +53,8 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - Feriados: rectángulo rojo en todos los calendarios (`feriadoTag`). Turnos: azul (Pablo Escobar), amarillo (Manuel Cerda), verde (Mauricio Salazar), gris (`otro`, con nombre libre).
 - Diseño: la franja o el borde de color se usa **solo para los turnos**. Etiquetas en gris (`--neutro`), rojo solo para feriados, canceladas y errores, y azul `--azul` para acciones. Espacios en múltiplos de 4 px; letra de 12, 13, 14, 15, 16, 20 y 28 px (10 px solo dentro de las celdas de Turnos).
 - Estados de una actividad: van en recuadro. `planificada` se muestra como «Programada» (gris) y pasa sola a «Realizada» (verde, letras blancas) a las 2 horas de su inicio, o al terminar el día si no tiene hora. Se calcula al leer (`cachear`), no se escribe en la base de datos. Los contenidos no cambian solos.
+- Dashboard (ruta `#/inicio`): es solo de consulta. No lleva botones para crear, y las fichas se abren en solo lectura (`data-consulta`). Primero va la agenda de la semana en curso; los filtros (`PERIODOS_DASH`) mueven lo que está debajo. No muestra efemérides.
+- Gráficos: SVG propio, sin librerías (`graficoSeguidores`). Un gráfico por red, línea azul, globo al pasar el cursor y tabla con los mismos datos. Lo estimado va punteado y con ≈.
 - El responsable de una actividad es un departamento o «Externo», nunca un funcionario de comunicaciones (`responsableDe`).
 - Íconos: de línea, con `icono('nombre')` de `app.js`. No usar emojis. Los contenidos llevan el ícono `contenido`; las actividades no llevan ícono.
 - Permisos en la interfaz con `puedeEditar()` / `esAdmin()`, pero la regla real siempre está en RLS.
