@@ -873,12 +873,18 @@ async function vistaTurnos(v) {
 // HISTÓRICO: actividades anteriores
 // ---------------------------------------------------------------------
 // Períodos de la pestaña Actividades.
-const PERIODOS = { semana: 'Esta semana', mes: 'Este mes', dias30: 'Últimos 30 días', todas: 'Todas', fechas: 'Elegir fechas' };
+const PERIODOS = { semana: 'Esta semana', mes: 'Este mes', mes_anterior: 'El mes anterior', mes_proximo: 'Próximo mes', fechas: 'Elegir fechas' };
 function rangoPeriodo(f, h = hoy()) {
+  // Mes calendario completo, contado desde el actual (-1 = anterior, 1 = próximo).
+  const mes = (n) => ({
+    desde: iso(new Date(h.getFullYear(), h.getMonth() + n, 1)),
+    hasta: iso(new Date(h.getFullYear(), h.getMonth() + n + 1, 0)),
+    orden: 'asc',
+  });
   if (f.periodo === 'semana') return { desde: iso(lunes(h)), hasta: iso(sumar(lunes(h), 6)), orden: 'asc' };
-  if (f.periodo === 'mes') return { desde: iso(new Date(h.getFullYear(), h.getMonth(), 1)), hasta: iso(new Date(h.getFullYear(), h.getMonth() + 1, 0)), orden: 'asc' };
-  if (f.periodo === 'dias30') return { desde: iso(sumar(h, -29)), hasta: iso(h), orden: 'desc' };
-  if (f.periodo === 'todas') return { orden: 'desc' };
+  if (f.periodo === 'mes') return mes(0);
+  if (f.periodo === 'mes_anterior') return mes(-1);
+  if (f.periodo === 'mes_proximo') return mes(1);
   return { desde: f.desde || undefined, hasta: f.hasta || undefined, orden: 'desc' };
 }
 
