@@ -76,6 +76,12 @@ const state = {
 };
 const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
 const esAdmin = () => state.perfil?.rol === 'admin';
+// El Lector no ve el Repositorio ni su material, ni los feriados legales, y no exporta a CSV.
+// Las mismas reglas están en RLS (supabase/permisos_por_rol.sql).
+const veRepositorio = () => puedeEditar();
+const veFeriadosLegales = () => puedeEditar();
+// Un editor crea, edita y elimina contenidos. Las actividades solo las gestiona un administrador.
+const puedeEditarTipo = (tipo) => esAdmin() || (puedeEditar() && tipo === 'contenido');
 const cargarTurnos = async (desde, hasta) => {
   try {
     const lista = await state.db.listarTurnos({ desde, hasta });
@@ -86,6 +92,7 @@ const cargarTurnos = async (desde, hasta) => {
   } catch { /* si la tabla aún no existe, la plataforma sigue funcionando sin turnos */ }
 };
 const cargarFeriadosLegales = async (desde, hasta) => {
+  if (!veFeriadosLegales()) { state.feriadosLegales = []; return; }
   try { state.feriadosLegales = await state.db.listarFeriadosLegales({ desde, hasta }); } catch { state.feriadosLegales = []; }
 };
 // Funcionarios (objetos de CONFIG.TURNOS) con feriado legal ese día.
@@ -266,7 +273,7 @@ function renderShell() {
     ['actividades', 'Actividades'],
     ['contenidos', 'Contenidos'],
     ['efemerides', 'Efemérides'],
-    ['repositorio', 'Repositorio'],
+    ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
     ['redes', 'Redes'],
   ];
   if (esAdmin()) links.push(['usuarios', 'Usuarios y permisos']);
@@ -333,6 +340,7 @@ async function router() {
   let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
   if (ruta === 'dashboard') ruta = 'inicio';
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
+  if (ruta === 'repositorio' && !veRepositorio()) ruta = 'inicio';
   const vistas = {
     inicio: vistaInicio, calendario: vistaCalendario,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
@@ -820,7 +828,7 @@ async function vistaCalendario(v) {
       <select id="filtro-tipo" aria-label="Filtrar por tipo">
         <option value="">Todo</option>${opciones(TIPOS, state.filtroTipo)}
       </select>
-      ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">+ Nueva</button>` : ''}
+      ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">${esAdmin() ? '+ Nueva' : '+ Nuevo contenido'}</button>` : ''}
     </div>
   </header>
   <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos ${icono('contenido')} en el mes
@@ -866,7 +874,7 @@ async function vistaCalendario(v) {
           ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}</div>
         </div>`).join('')}
       ${delDia.length ? delDia.map(tarjeta).join('') : vacio('Sin actividades este día')}
-      ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar en este día</button>` : ''}`;
+      ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar ${esAdmin() ? '' : 'contenido '}en este día</button>` : ''}`;
   };
   renderDetalle();
 
@@ -955,8 +963,8 @@ async function vistaTurnos(v) {
     ${admin ? 'Elige el turno de cada día en su desplegable: se guarda al instante.' : 'Solo un administrador puede modificar los turnos.'}</p>
   <div class="turno-leyenda">${leyenda(contar())}</div>
   <p class="sub leyenda-marcas"><span class="feriado-rect"></span> Feriado nacional
-    <span class="tm-fl"><i class="turno-azul">FL</i></span> Feriado legal (con el color del funcionario)</p>
-  <section class="panel fl-panel">
+    ${veFeriadosLegales() ? '<span class="tm-fl"><i class="turno-azul">FL</i></span> Feriado legal (con el color del funcionario)' : ''}</p>
+  ${veFeriadosLegales() ? `<section class="panel fl-panel">
     <h2>Feriados legales ${anio}</h2>
     ${admin ? `
     <form id="fl-form" class="fl-form">
@@ -971,7 +979,7 @@ async function vistaTurnos(v) {
         ${fechaLarga(p.desde)} al ${fechaLarga(p.hasta).toLowerCase()} <small>(${diasEntre(p.desde, p.hasta)} días)</small>
         ${admin ? `<button class="btn-link peligro" data-fl-borrar="${p.id}">Eliminar</button>` : ''}</li>`;
     }).join('')}</ul>` : vacio('No hay feriados legales registrados este año')}
-  </section>
+  </section>` : ''}
   <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
 
   $('.tm-anio').addEventListener('change', (e) => {
@@ -1037,7 +1045,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const rango = esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
   const [todasTipos, materiales] = await Promise.all([
     state.db.listarActividades(rango),
-    esCont ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
+    esCont && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
   ]);
   const todas = todasTipos.filter((a) => a.tipo === tipo);
   cachear(todas);
@@ -1054,11 +1062,11 @@ async function vistaHistorico(v, tipo = 'actividad') {
   v.innerHTML = `
   <header class="vista-cab">
     <div><h1>${esCont ? 'Contenidos' : 'Actividades'}</h1><p class="sub">${esCont
-      ? 'Publicaciones de las redes del Alcalde, con sus enlaces y su material en Drive'
+      ? `Publicaciones de las redes del Alcalde, con sus enlaces${veRepositorio() ? ' y su material en Drive' : ''}`
       : 'Registro de actividades de la administración'}</p></div>
     <div class="cab-acciones">
-      <button class="btn btn-sec" id="btn-csv">Exportar CSV</button>
-      ${puedeEditar() ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
+      ${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}
+      ${puedeEditarTipo(tipo) ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
     </div>
   </header>
   ${esCont ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
@@ -1093,13 +1101,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const estadoTd = (a) => `<td>${estadoTag(a)}</td>`;
 
   const cab = esCont
-    ? '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Red</th><th>Responsable</th><th>Estado</th><th>Publicaciones</th><th>Drive</th>'
+    ? '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Red</th><th>Responsable</th><th>Estado</th><th>Publicaciones</th>' + (veRepositorio() ? '<th>Drive</th>' : '')
     : '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Lugar</th><th>Responsable</th><th>Estado</th>';
-  const ncol = esCont ? 8 : 6;
+  const ncol = esCont ? (veRepositorio() ? 8 : 7) : 6;
   const fila = (a) => esCont
     ? `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
        <td>${esc(canalesDe(a).join(', '))}</td><td>${esc(a.responsable || '')}</td>${estadoTd(a)}
-       <td class="nowrap">${enlaces(a)}</td><td class="nowrap">${drive(a)}</td>`
+       <td class="nowrap">${enlaces(a)}</td>${veRepositorio() ? `<td class="nowrap">${drive(a)}</td>` : ''}`
     : `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
        <td>${esc(a.lugar || '')}</td><td>${esc(responsableDe(a))}</td>${estadoTd(a)}`;
 
@@ -1136,7 +1144,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-hasta', 'hasta', true);
   $$('[data-periodo-act]', v).forEach((b) => b.addEventListener('click', () => { f.periodo = b.dataset.periodoAct; router(); }));
 
-  $('#btn-csv').onclick = () => {
+  if (puedeEditar()) $('#btn-csv').onclick = () => {
     const cols = esCont
       ? ['fecha', 'hora', 'titulo', 'categoria', 'canal', 'estado', 'responsable', ...CONFIG.ENLACES.map((e) => e.campo), 'carpeta_drive', 'descripcion']
       : ['fecha', 'hora', 'titulo', 'categoria', 'lugar', 'estado', 'responsable', 'enlace', 'descripcion'];
@@ -1167,7 +1175,7 @@ async function vistaEfemerides(v) {
   v.innerHTML = `
   <header class="vista-cab">
     <div><h1>Efemérides</h1><p class="sub">Fechas que se repiten cada año, con ideas de contenido</p></div>
-    ${puedeEditar() ? '<button class="btn" data-efe-nueva>+ Nueva efeméride</button>' : ''}
+    ${esAdmin() ? '<button class="btn" data-efe-nueva>+ Nueva efeméride</button>' : ''}
   </header>
   <div class="tabs">
     ${MESES.map((n, i) => `<button class="tab ${mes === i + 1 ? 'activo' : ''}" data-mes="${i + 1}">${cap(n.slice(0, 3))}</button>`).join('')}
@@ -1223,9 +1231,9 @@ async function vistaUsuarios(v) {
     Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <b>Pendiente</b> y tú le asignas un rol.
   </div>
   <div class="roles-info">
-    <div><b>Administrador</b> Todo, más gestionar usuarios, permisos y turnos.</div>
-    <div><b>Editor</b> Ve todo. Crea, edita y elimina actividades, contenidos y efemérides.</div>
-    <div><b>Lector</b> Ve todo. No puede modificar.</div>
+    <div><b>Administrador</b> Todo, incluidos usuarios, actividades, turnos, feriados legales y efemérides.</div>
+    <div><b>Editor</b> Ve todo, salvo los usuarios. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides ni turnos.</div>
+    <div><b>Lector</b> Ve el Dashboard, el calendario, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el Repositorio ni los feriados legales.</div>
     <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
   </div>
   <div class="tabla-wrap"><table class="tabla">
@@ -1319,9 +1327,12 @@ const limpiar = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => 
 // soloConsulta: abre la ficha sin permitir cambios, aunque el usuario pueda editar (Dashboard).
 function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
   const nuevo = !a;
-  a = a || { tipo: tipoInicial === 'contenido' ? 'contenido' : 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
-  const lectura = soloConsulta || !puedeEditar();
+  a = a || { tipo: tipoInicial === 'contenido' || !esAdmin() ? 'contenido' : 'actividad', estado: fechaInicial && fechaInicial < iso(hoy()) ? 'realizada' : 'planificada', fecha: fechaInicial };
+  const lectura = soloConsulta || !puedeEditarTipo(a.tipo);
+  // Un editor sube material también a las actividades, aunque no pueda modificarlas.
+  const puedeSubir = !soloConsulta && puedeEditar();
   const canales = canalesDe(a);
+  const tipos = esAdmin() ? TIPOS : { [a.tipo]: TIPOS[a.tipo] };
   // Un editor no elige el responsable de un contenido: queda él mismo
   // (o se mantiene el que ya tenía el contenido, si lo está editando).
   const miNombre = state.perfil.nombre || state.perfil.email;
@@ -1338,12 +1349,12 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
     .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`);
 
   abrirModal({
-    titulo: nuevo ? 'Nueva actividad o contenido' : (lectura ? a.titulo : 'Editar'),
+    titulo: nuevo ? (esAdmin() ? 'Nueva actividad o contenido' : 'Nuevo contenido') : (lectura ? a.titulo : 'Editar'),
     soloLectura: lectura,
     cuerpo: `
       <label>Título *<input name="titulo" required value="${esc(a.titulo)}"></label>
       <div class="fila">
-        <label>Tipo<select name="tipo">${opciones(TIPOS, a.tipo)}</select></label>
+        <label>Tipo<select name="tipo">${opciones(tipos, a.tipo)}</select></label>
         <label>Estado<select name="estado">${opciones(estadosDe(a.tipo), a.estado)}</select></label>
       </div>
       <div class="fila">
@@ -1370,10 +1381,10 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
           ${lectura && a[e.campo] ? `<a class="enlace-abrir" href="${esc(a[e.campo])}" target="_blank" rel="noopener">Abrir en ${esc(e.red)}</a>` : ''}`).join('')}
         ${a.enlace ? `<p class="item-sub">Enlace anterior: <a href="${esc(a.enlace)}" target="_blank" rel="noopener">${esc(a.enlace)}</a></p>` : ''}
       </fieldset>
-      ${nuevo ? '' : `
+      ${nuevo || !veRepositorio() ? '' : `
       <section class="materiales-ficha">
         <div class="materiales-cab"><b>Material en el repositorio</b>
-          ${!lectura ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
+          ${puedeSubir ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
         <div id="act-materiales"><div class="item-sub">Cargando…</div></div>
       </section>`}`,
     onGuardar: (datos) => {
@@ -1413,7 +1424,7 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
     }
   }));
 
-  if (!nuevo) {
+  if (!nuevo && veRepositorio()) {
     form.querySelector('[data-subir]')?.addEventListener('click', () => abrirSubida(a));
     state.db.listarMateriales({ actividad_id: a.id }).then((lista) => {
       const cont = $('#act-materiales');
@@ -1624,7 +1635,7 @@ async function vistaRepositorio(v) {
 function abrirEfemeride(e) {
   const nuevo = !e;
   e = e || { dia: new Date().getDate(), mes: state.efeMes || new Date().getMonth() + 1, ambito: 'local' };
-  const lectura = !puedeEditar();
+  const lectura = !esAdmin();
   const mesesOpc = Object.fromEntries(MESES.map((n, i) => [String(i + 1), cap(n)]));
   abrirModal({
     titulo: nuevo ? 'Nueva efeméride' : (lectura ? e.titulo : 'Editar efeméride'),
