@@ -55,13 +55,21 @@ async function crearSupabase(cfg) {
     },
 
     async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
-      let q = sb.from('actividades').select('*');
-      if (desde) q = q.gte('fecha', desde);
-      if (hasta) q = q.lte('fecha', hasta);
-      q = q.order('fecha', { ascending: orden === 'asc' })
-           .order('hora', { ascending: true, nullsFirst: true })
-           .limit(5000);
-      return ok(await q);
+      // Supabase entrega como máximo 1.000 filas por consulta: se piden por páginas.
+      const PAGINA = 1000;
+      const filas = [];
+      for (;;) {
+        let q = sb.from('actividades').select('*');
+        if (desde) q = q.gte('fecha', desde);
+        if (hasta) q = q.lte('fecha', hasta);
+        q = q.order('fecha', { ascending: orden === 'asc' })
+             .order('hora', { ascending: true, nullsFirst: true })
+             .order('id')
+             .range(filas.length, filas.length + PAGINA - 1);
+        const pagina = ok(await q);
+        filas.push(...pagina);
+        if (pagina.length < PAGINA) return filas;
+      }
     },
     async guardarActividad({ id, ...campos }) {
       if (id) return ok(await sb.from('actividades').update(campos).eq('id', id).select().single());
