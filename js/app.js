@@ -179,7 +179,7 @@ function vistaLogin(modo = 'entrar') {
           <b>Modo demo.</b> No hay base de datos conectada: los datos se guardan solo en este navegador.
           Para usar la plataforma real, configura Supabase en <code>js/config.js</code>.
         </div>
-        <p class="etiqueta">Entrar como:</p>
+        <p class="etiqueta">Entrar como</p>
         <div class="demo-roles">
           <button class="btn" data-demo="admin">Administrador</button>
           <button class="btn btn-sec" data-demo="editor">Editor</button>
@@ -487,7 +487,7 @@ function listaTop(titulo, lista, campo, clase) {
             </span>
             <span class="met-pub-num"><b>${nf(p[campo])}</b><small>${unidad}</small></span>
           </a>
-        </li>`).join('')}</ol>` : vacio('Sin publicaciones en este período.')}
+        </li>`).join('')}</ol>` : vacio('Sin publicaciones en este período')}
     </div>`;
 }
 
@@ -507,7 +507,7 @@ async function pintarMetricas(cont, p, refrescar = false) {
     if (p.tipo === 'anio') r.mes_anterior = null; // se traslapa con el año en curso
     cont.innerHTML = `
       <div class="met-cab">
-        ${titulo}
+        <h2>Redes sociales</h2>
         <span class="item-sub">${esc(fechaRango(r.actual))} · comparado con ${r.mes_anterior ? `${esc(fechaRango(r.mes_anterior))} y ` : ''}${esc(fechaRango(r.anio_anterior))}</span>
         <button class="btn-link" id="met-refrescar" title="Volver a consultar Windsor.ai">Actualizar</button>
       </div>
@@ -865,7 +865,7 @@ async function vistaCalendario(v) {
           ${e.descripcion ? `<div class="item-sub">${esc(e.descripcion)}</div>` : ''}
           ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}</div>
         </div>`).join('')}
-      ${delDia.length ? delDia.map(tarjeta).join('') : vacio('Sin actividades este día.')}
+      ${delDia.length ? delDia.map(tarjeta).join('') : vacio('Sin actividades este día')}
       ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar en este día</button>` : ''}`;
   };
   renderDetalle();
@@ -970,7 +970,7 @@ async function vistaTurnos(v) {
       return `<li><span class="fl-tag turno-${t?.color}">${esc(t?.nombre || p.funcionario)}</span>
         ${fechaLarga(p.desde)} al ${fechaLarga(p.hasta).toLowerCase()} <small>(${diasEntre(p.desde, p.hasta)} días)</small>
         ${admin ? `<button class="btn-link peligro" data-fl-borrar="${p.id}">Eliminar</button>` : ''}</li>`;
-    }).join('')}</ul>` : vacio('No hay feriados legales registrados este año.')}
+    }).join('')}</ul>` : vacio('No hay feriados legales registrados este año')}
   </section>
   <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
 
@@ -1064,13 +1064,15 @@ async function vistaHistorico(v, tipo = 'actividad') {
   ${esCont ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
   <div class="filtros">
-    <input type="search" id="f-q" placeholder="Buscar por título, ${esCont ? 'responsable' : 'lugar'} o descripción…" value="${esc(f.q)}">
+    <input type="search" id="f-q" placeholder="Buscar título, ${esCont ? 'responsable' : 'lugar'} o descripción" aria-label="Buscar" value="${esc(f.q)}">
     ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(estadosDe(tipo), f.estado)}</select>
     ${esCont || f.periodo === 'fechas' ? `
-    <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
-    <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>` : ''}
+    <div class="f-fechas">
+      <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
+      <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
+    </div>` : ''}
   </div>
   <div id="hist-res"></div>`;
 
@@ -1184,7 +1186,7 @@ async function vistaEfemerides(v) {
           ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}
         </div>
       </article>`;
-    }).join('') : vacio('No hay efemérides registradas para este mes.')}
+    }).join('') : vacio('No hay efemérides registradas para este mes')}
   </div>`;
 
   $$('.tab').forEach((t) => t.addEventListener('click', () => { state.efeMes = Number(t.dataset.mes); router(); }));
@@ -1218,7 +1220,7 @@ async function vistaUsuarios(v) {
   v.innerHTML = `
   <header class="vista-cab"><div><h1>Usuarios y permisos</h1><p class="sub">${perfiles.length} usuarios${pendientes ? ` · <b>${pendientes} pendiente${pendientes > 1 ? 's' : ''} de aprobación</b>` : ''}</p></div></header>
   <div class="alerta info">
-    Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <i>Pendiente</i> y tú le asignas un rol.
+    Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <b>Pendiente</b> y tú le asignas un rol.
   </div>
   <div class="roles-info">
     <div><b>Administrador</b> Todo, más gestionar usuarios, permisos y turnos.</div>
@@ -1332,7 +1334,7 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
   };
   const opcionesResp = (tipo) => (respFijo && tipo === 'contenido'
     ? `<option selected>${esc(respFijo)}</option>`
-    : `<option value="">— Seleccionar —</option>${responsables(tipo)
+    : `<option value="">Seleccionar</option>${responsables(tipo)
     .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`);
 
   abrirModal({
@@ -1498,7 +1500,7 @@ function abrirSubida(a) {
         for (const [i, f] of archivos.entries()) {
           const carpetaId = destino === 'prensa' ? carpetaPrensa(f, prep) : prep.carpeta.id;
           const ses = await state.db.drive('iniciar_subida', { carpeta_id: carpetaId, nombre: f.name, tipo: f.type, tamano: f.size });
-          const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.width = `${p}%`; });
+          const r = await subirArchivo(ses.upload_url, f, (p) => { const b = $(`#barra-${i}`); if (b) b.style.transform = `scaleX(${p / 100})`; });
           subidos.push({ id: r.id, nombre: f.name, tipo: f.type, tamano: f.size, url: `https://drive.google.com/file/d/${r.id}/view` });
         }
         if (copy) await state.db.drive('guardar_copy', { carpeta_id: prep.carpeta.id, copy });
@@ -1602,7 +1604,7 @@ async function vistaRepositorio(v) {
   <div class="tabs">
     ${Object.entries(DESTINOS).map(([k, n]) => `<button class="tab ${f.destino === k ? 'activo' : ''}" data-destino="${k}">${esc(n)} <small>(${lista.filter((m) => m.destino === k).length})</small></button>`).join('')}
   </div>
-  <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar por actividad, copy o archivo…" value="${esc(f.q)}"></div>
+  <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar actividad, copy o archivo" aria-label="Buscar" value="${esc(f.q)}"></div>
   <p class="sub">Para subir material, abre una actividad en el Calendario y usa <b>Subir material</b>.</p>
   <div id="repo-lista"></div>`;
   const pintar = () => {
@@ -1611,7 +1613,7 @@ async function vistaRepositorio(v) {
       [m.actividad?.titulo, m.copy, m.subido_por, ...(m.archivos || []).map((x) => x.nombre)].some((x) => x && x.toLowerCase().includes(q))))
       .sort((a, b) => (b.actividad?.fecha || '').localeCompare(a.actividad?.fecha || '') || b.creado_en.localeCompare(a.creado_en));
     const cont = $('#repo-lista');
-    cont.innerHTML = res.length ? res.map(materialHTML).join('') : vacio('No hay material en este repositorio todavía.');
+    cont.innerHTML = res.length ? res.map(materialHTML).join('') : vacio('No hay material en este repositorio todavía');
     enlazarMateriales(cont, res);
   };
   pintar();
