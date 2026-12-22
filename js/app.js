@@ -64,7 +64,7 @@ const state = {
   filtroTipo: '',
   repo: { destino: 'redes', q: '' },
   hist: {
-    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '' },
+    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
   inicioPeriodo: 'semana', // filtro de tiempo del Dashboard (ver PERIODOS_DASH)
@@ -1020,11 +1020,11 @@ async function vistaTurnos(v) {
 }
 
 // ---------------------------------------------------------------------
-// CONTENIDOS por mes: calendario con el logo de cada red
+// ACTIVIDADES y CONTENIDOS por mes. Los contenidos llevan el logo de cada red; las actividades, su estado
 // ---------------------------------------------------------------------
-const VISTAS_CONT = { calendario: 'Calendario', lista: 'Lista' };
-const CONT_MAX = 3; // contenidos visibles por día antes de "Ver más"
-const nContenidos = (n) => `${n} contenido${n === 1 ? '' : 's'}`;
+const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista' };
+const CONT_MAX = 3; // fichas visibles por día antes de "Ver más"
+const nDe = (tipo, n) => `${n} ${n === 1 ? tipo : { actividad: 'actividades', contenido: 'contenidos' }[tipo]}`;
 const nombreMes = (d) => `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
 // Redes de un contenido: las marcadas en "Canal" más las que tengan enlace.
 const redesDe = (a) => CONFIG.CANALES.filter((c) =>
@@ -1036,8 +1036,9 @@ function logoRed(nombre) {
     : `<span class="logo-red-otro" role="img" aria-label="${esc(nombre)}">${icono('prensa')}</span>`;
 }
 
-// lista: contenidos ya filtrados del año de "mes".
-function calendarioContenidos(lista, mes) {
+// lista: actividades o contenidos (tipo) ya filtrados del año de "mes".
+function calendarioMes(lista, mes, tipo) {
+  const esCont = tipo === 'contenido';
   const anio = mes.getFullYear();
   const porDia = new Map();
   const porMes = Array(12).fill(0);
@@ -1047,16 +1048,19 @@ function calendarioContenidos(lista, mes) {
     porDia.set(a.fecha, [...(porDia.get(a.fecha) || []), a]);
   }
   const delMes = lista.filter((a) => a.fecha.startsWith(iso(mes).slice(0, 7)));
-  const redes = CONFIG.CANALES.map((c) => [c, delMes.filter((a) => redesDe(a).includes(c)).length]).filter(([, n]) => n);
+  // Resumen del mes: contenidos por red, actividades por estado.
+  const resumen = (esCont
+    ? CONFIG.CANALES.map((c) => [logoRed(c), delMes.filter((a) => redesDe(a).includes(c)).length])
+    : Object.entries(estadosDe(tipo)).map(([k, t]) => [`${t}s`, delMes.filter((a) => a.estado === k).length])).filter(([, n]) => n);
   const ini = lunes(mes);
   const fin = sumar(lunes(new Date(anio, mes.getMonth() + 1, 0)), 6);
   const hISO = iso(hoy());
 
   const item = (a) => `
-    <button class="cont-item estado-${a.estado}" data-cont="${a.id}" title="${esc(a.titulo)}">
-      <span class="cont-meta">${redesDe(a).map(logoRed).join('')}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
+    <button class="cont-item tipo-${a.tipo} estado-${a.estado}" data-cont="${a.id}" title="${esc(a.titulo)}">
+      <span class="cont-meta">${esCont ? redesDe(a).map(logoRed).join('') : ''}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
       <span class="cont-titulo">${esc(a.titulo)}</span>
-      ${a.estado === 'publicada' ? '' : estadoTag(a)}
+      ${esCont && a.estado === 'publicada' ? '' : estadoTag(a)}
     </button>`;
   const celda = (d) => {
     const f = iso(d);
@@ -1067,7 +1071,7 @@ function calendarioContenidos(lista, mes) {
     const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
     return `
     <div class="cont-dia ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nContenidos(del.length)}">${d.getDate()}</button>${fer ? `<span class="feriado-rect" title="${esc(feriadoTitulo(fer))}"></span>` : ''}</div>
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}">${d.getDate()}</button>${fer ? `<span class="feriado-rect" title="${esc(feriadoTitulo(fer))}"></span>` : ''}</div>
       ${fer ? `<div class="cal-feriado" title="${esc(feriadoTitulo(fer))}">${esc(fer.nombre)}</div>` : ''}
       <div class="cont-lista">${visibles.map(item).join('')}
         ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
@@ -1087,11 +1091,11 @@ function calendarioContenidos(lista, mes) {
         <button class="btn btn-sec" data-ir-mes="${iso(new Date(anio, mes.getMonth() + 1, 1))}" data-foco="sig" aria-label="Mes siguiente">›</button>
         <button class="btn btn-sec" data-ir-mes="${hISO.slice(0, 7)}-01" data-foco="hoy">Hoy</button>
       </div>
-      <p class="cont-resumen"><b>${nContenidos(delMes.length)}</b>${redes.map(([c, n]) => `<span>${logoRed(c)} ${n}</span>`).join('')}</p>
+      <p class="cont-resumen"><b>${nDe(tipo, delMes.length)}</b>${resumen.map(([t, n]) => `<span>${t} ${n}</span>`).join('')}</p>
     </div>
     <div class="cont-meses" role="group" aria-label="Meses de ${anio}">${MESES.map((m, i) => `
-      <button class="cont-mes ${i === mes.getMonth() ? 'activo' : ''}" data-ir-mes="${iso(new Date(anio, i, 1))}" data-foco="m${i}" aria-pressed="${i === mes.getMonth()}" aria-label="${cap(m)}: ${nContenidos(porMes[i])}"><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`).join('')}</div>
-    ${delMes.length ? '' : `<p class="sub cont-sin">No hay contenidos en ${MESES[mes.getMonth()]} con estos filtros</p>`}
+      <button class="cont-mes ${i === mes.getMonth() ? 'activo' : ''}" data-ir-mes="${iso(new Date(anio, i, 1))}" data-foco="m${i}" aria-pressed="${i === mes.getMonth()}" aria-label="${cap(m)}: ${nDe(tipo, porMes[i])}"><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`).join('')}</div>
+    ${delMes.length ? '' : `<p class="sub cont-sin">No hay ${esCont ? 'contenidos' : 'actividades'} en ${MESES[mes.getMonth()]} con estos filtros</p>`}
     <div class="cal">${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}${celdas.join('')}</div>
   </section>`;
 }
@@ -1204,9 +1208,10 @@ async function actualizarContenidos(dia = '') {
   $('#act-dia').scrollIntoView({ block: 'nearest' });
 }
 
-// Ventana de lectura con los contenidos de un día. "elegido": id del que se presionó.
-function abrirDiaContenidos(fecha, lista, elegido, drive) {
-  const puede = puedeEditarTipo('contenido');
+// Ventana de lectura con las actividades o los contenidos (tipo) de un día. "elegido": id del que se presionó.
+function abrirDia(tipo, fecha, lista, elegido, drive) {
+  const esCont = tipo === 'contenido';
+  const puede = puedeEditarTipo(tipo);
   const ficha = (a) => {
     // "Sección: X" al inicio de la descripción (planilla 2026) se muestra como etiqueta.
     const [, seccion, texto] = (a.descripcion || '').trim().match(/^(?:Sección: ([^\r\n]*)\s*)?([\s\S]*)$/);
@@ -1215,12 +1220,13 @@ function abrirDiaContenidos(fecha, lista, elegido, drive) {
     <article class="dia-cont ${a.id === elegido ? 'elegido' : ''}" data-ficha="${a.id}">
       <div class="dia-cuerpo">
       <div class="dia-info">
-      <div class="item-meta">${redesDe(a).map(logoRed).join('')}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
-        ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}${seccion && seccion !== a.categoria ? `<span class="tag">${esc(seccion)}</span>` : ''}${a.responsable ? `<span class="tag">${esc(a.responsable)}</span>` : ''}${estadoTag(a)}</div>
+      <div class="item-meta">${(esCont ? redesDe(a) : []).map(logoRed).join('')}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
+        ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}${seccion && seccion !== a.categoria ? `<span class="tag">${esc(seccion)}</span>` : ''}${responsableDe(a) ? `<span class="tag">${esc(responsableDe(a))}</span>` : ''}${estadoTag(a)}</div>
       <h4>${esc(a.titulo)}</h4>
+      ${!esCont && a.lugar ? `<p class="item-sub">${esc(a.lugar)}</p>` : ''}
       ${texto ? `<p class="dia-texto ${largo ? 'corto' : ''}">${esc(texto)}</p>${largo ? '<button type="button" class="btn-link" data-texto aria-expanded="false">Ver texto completo</button>' : ''}` : ''}
       </div>
-      <div class="dia-mini" data-mini="${a.id}">${miniaturaHTML(a)}</div>
+      ${esCont ? `<div class="dia-mini" data-mini="${a.id}">${miniaturaHTML(a)}</div>` : ''}
       </div>
       <div class="dia-acciones">
         ${enlacesDe(a).map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}
@@ -1235,9 +1241,9 @@ function abrirDiaContenidos(fecha, lista, elegido, drive) {
     soloLectura: true,
     cuerpo: `
       ${fer ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(fer))}</b></div>` : ''}
-      ${lista.length ? lista.map(ficha).join('') : vacio('Sin contenidos este día')}
-      ${puede ? '<button type="button" class="btn btn-bloque" data-nuevo-cont>+ Agregar contenido en este día</button>' : ''}
-      ${puede ? `<button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en Facebook e Instagram">Actualizar</button>
+      ${lista.length ? lista.map(ficha).join('') : vacio(`Sin ${esCont ? 'contenidos' : 'actividades'} este día`)}
+      ${puede ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
+      ${puede && esCont ? `<button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en Facebook e Instagram">Actualizar</button>
       <div class="act-resultado act-dia" id="act-dia" data-fecha="${fecha}" role="status" hidden></div>` : ''}`,
   });
   pintarActualizacion();
@@ -1253,7 +1259,7 @@ function abrirDiaContenidos(fecha, lista, elegido, drive) {
     }
     const b = e.target.closest('[data-abrir-ficha]');
     if (b) abrirActividad(state.cache.get(b.dataset.abrirFicha));
-    else if (e.target.closest('[data-nuevo-cont]')) abrirActividad(null, fecha, 'contenido');
+    else if (e.target.closest('[data-nuevo-dia]')) abrirActividad(null, fecha, tipo);
   });
   $('#modal .cerrar').focus();
   if (elegido && lista.length > 1) $('.dia-cont.elegido', form)?.scrollIntoView({ block: 'center' });
@@ -1283,19 +1289,19 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const f = state.hist[tipo];
   // Contenidos llega hasta hoy, salvo que se elija otra fecha. Actividades usa el período elegido.
   const hasta = esCont ? f.hasta || iso(hoy()) : f.hasta;
-  // Contenidos se ve por mes en el calendario (se lee el año completo) o como lista.
-  const enCal = esCont && f.vista === 'calendario';
+  // Se ve por mes en el calendario (se lee el año completo) o como lista.
+  const enCal = f.vista === 'calendario';
   if (enCal && !f.mes) f.mes = `${iso(hoy()).slice(0, 7)}-01`;
   const anioCal = enCal ? f.mes.slice(0, 4) : '';
   const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
   const [todasTipos, materiales] = await Promise.all([
     state.db.listarActividades(rango),
-    esCont && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
+    (esCont || enCal) && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
   ]);
   const todas = todasTipos.filter((a) => a.tipo === tipo);
   cachear(todas);
   const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
-  // Carpetas de Drive de cada contenido (una por destino, sin repetir).
+  // Carpetas de Drive de cada actividad o contenido (una por destino, sin repetir).
   const carpetas = new Map();
   for (const m of materiales) {
     if (!m.carpeta_url) continue;
@@ -1316,15 +1322,16 @@ async function vistaHistorico(v, tipo = 'actividad') {
     </div>
   </header>
   ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
-  ${esCont ? `<div class="tabs" role="group" aria-label="Forma de ver los contenidos">${Object.entries(VISTAS_CONT).map(([k, t]) =>
-    `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-cont="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>` : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
+  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).map(([k, t]) =>
+    `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>
+  ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
   <div class="filtros">
     <input type="search" id="f-q" placeholder="Buscar título, ${esCont ? 'responsable' : 'lugar'} o descripción" aria-label="Buscar" value="${esc(f.q)}">
     ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(estadosDe(tipo), f.estado)}</select>
-    ${(esCont && !enCal) || (!esCont && f.periodo === 'fechas') ? `
+    ${!enCal && (esCont || f.periodo === 'fechas') ? `
     <div class="f-fechas">
       <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
       <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
@@ -1366,7 +1373,11 @@ async function vistaHistorico(v, tipo = 'actividad') {
 
   const pintar = () => {
     const res = filtrar();
-    if (enCal) { $('#hist-res').innerHTML = calendarioContenidos(res, parse(f.mes)); completarMiniaturas(f.mes.slice(0, 7), todas); return; }
+    if (enCal) {
+      $('#hist-res').innerHTML = calendarioMes(res, parse(f.mes), tipo);
+      if (esCont) completarMiniaturas(f.mes.slice(0, 7), todas);
+      return;
+    }
     let mesActual = '';
     $('#hist-res').innerHTML = `
       <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
@@ -1396,8 +1407,8 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-estado', 'estado');
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
-  $$('[data-vista-cont]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaCont; router(); }));
-  mostrarDia = enCal ? (dia, elegido) => abrirDiaContenidos(dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
+  $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaMes; router(); }));
+  mostrarDia = enCal ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
   if (enCal) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
