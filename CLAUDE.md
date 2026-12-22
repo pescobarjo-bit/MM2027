@@ -34,7 +34,7 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - No pedir a Pablo que pegue claves en el chat.
 
 ### Base de datos (Supabase)
-- Roles en `perfiles.rol`: `pendiente`, `lector`, `editor`, `admin`. Las políticas usan la función `public.mi_rol()`.
+- Roles en `perfiles.rol`: `pendiente`, `lector`, `editor`, `admin`, `sin_acceso`. «Quitar acceso» asigna `sin_acceso`; no elimina el perfil. Las políticas usan la función `public.mi_rol()`.
 - **Las tablas no traen permisos por defecto** en este proyecto. Cada tabla nueva necesita un `grant … to authenticated`. Si la lee una Edge Function con la clave de servicio, también necesita `grant … to service_role`. (Ejemplo: `materiales.sql` da `select` sobre `perfiles` a `service_role`.)
 - Todo SQL debe poder **ejecutarse más de una vez** sin romper nada: `create table if not exists`, `drop policy if exists` antes de `create policy`, `on conflict do nothing` en las cargas.
 - Las cargas de datos no deben pisar lo que ya existe (por ejemplo, los turnos usan `on conflict (fecha) do nothing`).

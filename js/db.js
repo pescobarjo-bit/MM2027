@@ -15,6 +15,11 @@ export async function crearDB(cfg) {
 // ---------------------------------------------------------------------
 async function crearSupabase(cfg) {
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  // El enlace de "Olvidé mi contraseña" vuelve con sus datos en el hash. Se leen antes de
+  // crear el cliente, porque supabase-js los borra de la dirección al iniciar la sesión.
+  const enlace = new URLSearchParams(location.hash.slice(1));
+  const enlaceVencido = enlace.has('error_code') || enlace.has('error');
+  if (enlaceVencido) history.replaceState(null, '', location.pathname + location.search);
   const sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
   const ok = ({ data, error }) => {
     if (error) throw new Error(traducirError(error.message));
@@ -23,6 +28,8 @@ async function crearSupabase(cfg) {
 
   return {
     modo: 'supabase',
+    recuperando: enlace.get('type') === 'recovery' && enlace.has('access_token'),
+    enlaceVencido,
 
     async sesion() {
       const { data } = await sb.auth.getSession();
@@ -44,6 +51,9 @@ async function crearSupabase(cfg) {
     },
     async recuperar(email) {
       ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
+    },
+    async cambiarClave(password) {
+      ok(await sb.auth.updateUser({ password }));
     },
     async salir() {
       await sb.auth.signOut();
@@ -156,9 +166,6 @@ async function crearSupabase(cfg) {
     async actualizarRol(id, rol) {
       ok(await sb.from('perfiles').update({ rol }).eq('id', id));
     },
-    async eliminarPerfil(id) {
-      ok(await sb.from('perfiles').delete().eq('id', id));
-    },
   };
 }
 
@@ -168,6 +175,10 @@ function traducirError(msg) {
     'Email not confirmed': 'Debes confirmar tu correo antes de entrar.',
     'User already registered': 'Ese correo ya está registrado.',
     'Password should be at least 6 characters': 'La contraseña debe tener al menos 6 caracteres.',
+    'New password should be different': 'La contraseña nueva debe ser distinta de la anterior.',
+    'Auth session missing': 'El enlace venció. Pide uno nuevo con «Olvidé mi contraseña».',
+    'not authorized': 'No se pudo enviar el correo a esa dirección. Avisa al administrador.',
+    'rate limit': 'Se enviaron demasiados correos. Espera una hora y vuelve a intentarlo.',
   };
   for (const [en, es] of Object.entries(mapa)) if (msg.includes(en)) return es;
   if (/row-level security/i.test(msg)) return 'No tienes permiso para esta acción.';
@@ -212,6 +223,8 @@ function crearDemo() {
 
   return {
     modo: 'demo',
+    recuperando: false,
+    enlaceVencido: false,
     async sesion() { return datos.sesion; },
     onCambioSesion(cb) { subs.push(cb); },
     async entrarDemo(rol) {
@@ -227,6 +240,7 @@ function crearDemo() {
     async entrar() { throw new Error('En modo demo usa los botones de acceso.'); },
     async registrar() { throw new Error('El registro requiere conectar Supabase.'); },
     async recuperar() { throw new Error('Requiere conectar Supabase.'); },
+    async cambiarClave() { throw new Error('Requiere conectar Supabase.'); },
     async salir() { datos.sesion = null; guardar(); avisar(); },
     async miPerfil() { return datos.perfiles.find((p) => p.id === datos.sesion?.user.id) ?? null; },
 
@@ -386,7 +400,6 @@ function crearDemo() {
 
     async listarPerfiles() { return datos.perfiles.map((p) => ({ ...p })); },
     async actualizarRol(id, rol) { datos.perfiles.find((p) => p.id === id).rol = rol; guardar(); },
-    async eliminarPerfil(id) { datos.perfiles = datos.perfiles.filter((p) => p.id !== id); guardar(); },
   };
 }
 
