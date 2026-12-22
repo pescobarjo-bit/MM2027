@@ -7,8 +7,8 @@
 // políticas RLS de supabase/schema.sql. NUNCA pongas aquí la service_role.
 // =====================================================================
 export const CONFIG = {
-  TITULO: 'Contenidos Mario Meza',
-  SUBTITULO: 'Gestión de contenidos municipales',
+  TITULO: 'Comunicaciones 2027',
+  SUBTITULO: 'Gestión digital municipal',
 
   SUPABASE_URL: 'https://nvbsrcmumrmbyhabtevl.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_q17hbNzLYbp_xXUFUqoEfg_9evDuMzb',

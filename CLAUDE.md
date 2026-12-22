@@ -1,4 +1,4 @@
-# CLAUDE.md — Plataforma de Contenidos Mario Meza
+# CLAUDE.md — Comunicaciones 2027
 
 Plataforma interna del equipo de comunicaciones del Alcalde Mario Meza (Linares, Chile): actividades, contenidos, calendario, turnos, efemérides, repositorio de material en Google Drive y métricas de redes.
 
