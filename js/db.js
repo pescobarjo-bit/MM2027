@@ -90,6 +90,13 @@ async function crearSupabase(cfg) {
       ok(await sb.from('efemerides').delete().eq('id', id));
     },
 
+    // Fechas del primer y del último turno registrado (null si no hay ninguno).
+    async limitesTurnos() {
+      const extremo = async (ascending) =>
+        ok(await sb.from('turnos').select('fecha').order('fecha', { ascending }).limit(1))[0]?.fecha || null;
+      const [primero, ultimo] = await Promise.all([extremo(true), extremo(false)]);
+      return { primero, ultimo };
+    },
     async listarTurnos({ desde, hasta } = {}) {
       let q = sb.from('turnos').select('fecha, funcionario, nombre');
       if (desde) q = q.gte('fecha', desde);
@@ -296,6 +303,10 @@ function crearDemo() {
       datos.efemerides = datos.efemerides.filter((e) => e.id !== id); guardar();
     },
 
+    async limitesTurnos() {
+      const fechas = Object.keys(datos.turnos).sort();
+      return { primero: fechas[0] || null, ultimo: fechas.at(-1) || null };
+    },
     async listarTurnos({ desde, hasta } = {}) {
       return Object.entries(datos.turnos)
         .filter(([f]) => (!desde || f >= desde) && (!hasta || f <= hasta))

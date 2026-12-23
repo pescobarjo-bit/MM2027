@@ -402,8 +402,15 @@ nav a.activo { background: var(--azul-osc); }
 .leyenda-marcas .tm-fl { display: inline-flex; margin-left: 12px; }
 .fl-panel { margin-bottom: 16px; }
 .sem-panel { margin-bottom: 16px; }
-.sem-panel h2 { margin-bottom: 12px; }
-.sem-panel h2 small { margin-left: 8px; font-weight: 400; }
+.sem-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sem-cab h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; }
+.sem-nav { display: flex; flex-shrink: 0; gap: 4px; }
+.sem-nav .btn:disabled { cursor: default; }
+.sem-panel h2 small { font-weight: 400; }
+/* El día de hoy lleva el mismo marco coral que en el calendario anual. */
+.sem-panel .ag-dia.es-hoy { background: #fff4f1; box-shadow: inset 0 0 0 2px var(--coral); border-radius: 8px; }
+.sem-panel .ag-dia.es-hoy h3 { color: var(--texto); font-size: 16px; }
+.sem-panel .ag-dia.es-hoy .sem-nombre { font-weight: 600; }
 .sem-turno { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }
 .sem-turno > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sem-nombre {
