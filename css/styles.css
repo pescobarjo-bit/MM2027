@@ -10,6 +10,7 @@
   --verde: #187a4f;
   --rojo: #b3261e;
   --rojo-claro: #fbe9e7;
+  --feriado: #fde4e2; /* fondo del día feriado */
   --aviso: #fff6d6;
   --neutro: #f0f1f3;
   --texto: #1a1d23;
@@ -131,11 +132,12 @@ nav a.activo { background: var(--azul-osc); }
 .ag-dia { background: var(--blanco); padding: 12px 8px; min-width: 0; }
 .ag-dia header { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; }
 .ag-dia h3 { font-size: 14px; font-weight: 600; white-space: nowrap; }
-.ag-dia header .feriado-tag { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+.ag-dia header .feriado-tag { min-width: 0; margin-right: auto; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; }
 .ag-dia.es-hoy h3.fecha-hoy { flex-shrink: 0; padding: 0 8px; border-radius: 99px; background: var(--coral); color: var(--texto); font-size: 14px; line-height: 24px; }
 .ag-dia.pasado h3 { color: var(--texto-2); }
 .ag-dia.es-hoy { background: #f5fbfe; }
 .ag-dia.es-hoy h3 { color: var(--azul); }
+.agenda .ag-dia.es-feriado, .cal-celda.es-feriado, .cont-dia.es-feriado { background: var(--feriado); }
 .ag-avisos { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .ag-avisos > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ag-item { display: block; width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--borde); padding: 8px 0; cursor: pointer; }
@@ -220,8 +222,8 @@ nav a.activo { background: var(--azul-osc); }
 }
 .cal-dia-nombre { background: var(--fondo); text-align: center; font-size: 12px; font-weight: 500; color: var(--texto-2); padding: 8px 0; }
 .cal-celda { background: var(--blanco); min-height: 124px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cal-celda:hover { background: #f0f9fe; }
-.cal-celda.fuera { background: #fafbfc; }
+.cal-celda:not(.es-feriado):hover { background: #f0f9fe; }
+.cal-celda.fuera:not(.es-feriado) { background: #fafbfc; }
 .cal-celda.fuera .cal-num { color: #6b727e; }
 .cal-celda.sel { box-shadow: inset 0 0 0 2px var(--azul); }
 .cal-num { font-size: 13px; font-weight: 500; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; }
@@ -385,7 +387,7 @@ nav a.activo { background: var(--azul-osc); }
 .feriado-rect { display: inline-block; width: 14px; height: 7px; background: #d81b1b; border-radius: 2px; vertical-align: middle; }
 .cal-cab { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
 .cal-cab > :first-child { flex-shrink: 0; }
-.cal-cab .cal-feriado { min-width: 0; }
+.cal-cab .cal-feriado { min-width: 0; margin-right: auto; }
 .cal-cab .cal-feriado + .feriado-rect { display: none; }
 .cal-feriado {
   font-size: 12px; font-weight: 600; color: #fff; background: #d81b1b; border-radius: 4px; padding: 0 4px;
@@ -416,7 +418,8 @@ nav a.activo { background: var(--azul-osc); }
 .sem-nav .btn:disabled { cursor: default; }
 .sem-panel h2 small { font-weight: 400; }
 /* El día de hoy lleva el mismo marco coral que en el calendario anual. */
-.sem-panel .ag-dia.es-hoy { background: #fff4f1; box-shadow: inset 0 0 0 2px var(--coral); border-radius: 8px; }
+.sem-panel .ag-dia.es-hoy:not(.es-feriado) { background: #fff4f1; }
+.sem-panel .ag-dia.es-hoy { box-shadow: inset 0 0 0 2px var(--coral); border-radius: 8px; }
 .sem-panel .ag-dia.es-hoy h3:not(.fecha-hoy) { color: var(--texto); font-size: 16px; }
 .sem-panel .ag-dia.es-hoy .sem-nombre { font-weight: 600; }
 .sem-turno { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }

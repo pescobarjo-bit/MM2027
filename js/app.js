@@ -854,7 +854,7 @@ async function vistaCalendario(v) {
         // Si la efeméride se llama igual que el feriado, basta con la franja del feriado.
         const efes = efemeridesDe(d).filter((e) => e.titulo.trim().toLowerCase() !== feriadoDe(d)?.nombre.trim().toLowerCase());
         return `
-        <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
+        <div class="cal-celda ${feriadoDe(d) ? 'es-feriado' : ''} ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
           <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoCab(feriadoDe(d))}</div>
           ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
           ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
@@ -1151,7 +1151,7 @@ function calendarioMes(lista, mes, tipo) {
     // Si sobra uno solo, se muestra en vez de "Ver 1 más".
     const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
     return `
-    <div class="cont-dia ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
+    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
       <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
       <div class="cont-lista">${visibles.map(item).join('')}
         ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
