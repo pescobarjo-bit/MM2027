@@ -18,14 +18,14 @@
 // Trabaja por tandas: mientras "pendientes" sea mayor que 0, se vuelve a llamar.
 // =====================================================================
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import jpeg from 'npm:jpeg-js@0.4.4';
-import { Buffer } from 'node:buffer';
+import decodificar, { init as iniciarDec } from 'npm:@jsquash/jpeg@1.6.0/decode.js';
+import codificar, { init as iniciarEnc } from 'npm:@jsquash/jpeg@1.6.0/encode.js';
 
 const WINDSOR = 'https://connectors.windsor.ai';
 const TIEMPO_MAX_MS = 120_000; // tiempo máximo por consulta a Windsor
 const DIAS_MAX = 100;
-const TANDA = 10; // imágenes por llamada: reducirlas usa procesador, que es limitado
-const EN_PARALELO = 4;
+const TANDA = 3; // imágenes por llamada: reducirlas usa procesador, que es limitado
+const EN_PARALELO = 3;
 const PESO_MAX = 5 * 1024 * 1024;
 const LADO_MAX = 400; // píxeles del lado mayor de la miniatura
 const EXTENSIONES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
@@ -88,6 +88,7 @@ export function enChile(s: unknown): { fecha: string; hora: string } | null {
 }
 
 // --- Registrar publicaciones --------------------------------------------
+const enlaceSimple = (id: string) => `https://www.facebook.com/${id}`;
 // Windsor puede repetir una publicación en varias filas: queda una por id.
 export function aRegistros(filas: Fila[], unidad: string) {
   const porId = new Map<string, Fila>();
@@ -96,10 +97,28 @@ export function aRegistros(filas: Fila[], unidad: string) {
     const cuando = enChile(p.post_created_time);
     // Se exige que sea de la página pedida: sin esto, un cambio en Windsor mezclaría unidades.
     if (!cuando || !id.startsWith(`${CUENTAS[unidad]}_`)) continue;
-    const enlace = /^https:\/\//.test(String(p.permalink_url || '')) ? String(p.permalink_url) : `https://www.facebook.com/${id}`;
+    const enlace = /^https:\/\//.test(String(p.permalink_url || '')) ? String(p.permalink_url) : enlaceSimple(id);
     porId.set(id, { id, unidad, ...cuando, copy: String(p.post_message || '').trim(), enlace, imagen_origen: String(p.full_picture || '') });
   }
   return [...porId.values()];
+}
+
+// Cuando una unidad publica junto con otra, Facebook entrega el enlace y la imagen
+// solo en una de las dos páginas. El final del id es el mismo: se copian de ahí.
+// deno-lint-ignore no-explicit-any
+async function completarCompartidas(db: any, filas: Fila[]) {
+  const incompletas = filas.filter((p) => p.enlace === enlaceSimple(String(p.id)) && !p.imagen_origen);
+  for (const p of incompletas) {
+    const final = String(p.id).split('_')[1];
+    const otras = Object.values(CUENTAS).map((c) => `${c}_${final}`).filter((id) => id !== p.id);
+    const { data, error } = await db.from('contenidos_municipales').select('id, enlace, miniatura').in('id', otras).gt('miniatura', '');
+    if (error) throw new Error(error.message);
+    const original = data.find((o: { id: string; enlace: string }) => o.enlace !== enlaceSimple(o.id));
+    if (!original) continue;
+    const { error: e } = await db.from('contenidos_municipales')
+      .update({ enlace: original.enlace, miniatura: original.miniatura, imagen_origen: null }).eq('id', p.id);
+    if (e) throw new Error(e.message);
+  }
 }
 
 // deno-lint-ignore no-explicit-any
@@ -122,18 +141,37 @@ async function registrar(db: any, unidad: string, desde: string, hasta: string) 
       if (error) throw new Error(error.message);
     }
   }
+  await completarCompartidas(db, filas);
   return { nuevos: filas.filter((p) => !previas.has(String(p.id))).length, revisados: filas.length };
 }
 
 // --- Imágenes -----------------------------------------------------------
+// Códec MozJPEG en WebAssembly: con uno en JavaScript, la función pasaba el límite de procesador.
+const CODEC = 'https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/codec';
+let codec: Promise<void> | null = null;
+function prepararCodec(): Promise<void> {
+  // El decodificador entrega un ImageData, que este entorno puede no tener.
+  // deno-lint-ignore no-explicit-any
+  (globalThis as any).ImageData ??= class { constructor(public data: Uint8ClampedArray, public width: number, public height: number) {} };
+  const modulo = async (ruta: string) => {
+    const res = await fetch(`${CODEC}/${ruta}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`No se pudo leer el códec de imágenes (${res.status}).`);
+    return await WebAssembly.compile(await res.arrayBuffer());
+  };
+  codec ??= Promise.all([modulo('dec/mozjpeg_dec.wasm'), modulo('enc/mozjpeg_enc.wasm')])
+    .then(async ([d, e]) => { await iniciarDec(d); await iniciarEnc(e); })
+    .catch((e) => { codec = null; throw e; });
+  return codec;
+}
+
 // Reduce un JPEG promediando los píxeles de cada bloque. Otros formatos quedan como vienen.
-export function reducir(datos: Uint8Array): Uint8Array {
-  const o = jpeg.decode(datos, { useTArray: true, maxMemoryUsageInMB: 100, maxResolutionInMP: 12 });
+export async function reducir(datos: Uint8Array): Promise<Uint8Array> {
+  const o = await decodificar(datos.slice().buffer);
   const escala = Math.max(o.width, o.height) / LADO_MAX;
   if (escala <= 1) return datos;
   const w = Math.max(1, Math.round(o.width / escala));
   const h = Math.max(1, Math.round(o.height / escala));
-  const out = Buffer.alloc(w * h * 4);
+  const out = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) {
     const y0 = Math.floor(y * o.height / h);
     const y1 = Math.max(y0 + 1, Math.floor((y + 1) * o.height / h));
@@ -152,7 +190,9 @@ export function reducir(datos: Uint8Array): Uint8Array {
       out[k] = r / n; out[k + 1] = g / n; out[k + 2] = b / n; out[k + 3] = 255;
     }
   }
-  return new Uint8Array(jpeg.encode({ data: out, width: w, height: h }, 75).data);
+  return new Uint8Array(await codificar({ data: out, width: w, height: h } as ImageData, {
+    quality: 75, progressive: false, trellis_multipass: false, trellis_opt_zero: false, trellis_opt_table: false,
+  }));
 }
 
 async function descargar(url: string): Promise<{ datos: Uint8Array; tipo: string } | null> {
@@ -167,8 +207,10 @@ async function descargar(url: string): Promise<{ datos: Uint8Array; tipo: string
     }
     const datos = new Uint8Array(await res.arrayBuffer());
     if (!datos.byteLength || datos.byteLength > PESO_MAX) return null;
+    if (tipo !== 'image/jpeg') return { datos, tipo };
+    await prepararCodec();
     try {
-      return { datos: tipo === 'image/jpeg' ? reducir(datos) : datos, tipo };
+      return { datos: await reducir(datos), tipo };
     } catch {
       return { datos, tipo };
     }
