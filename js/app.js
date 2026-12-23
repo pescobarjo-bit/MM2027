@@ -1377,6 +1377,8 @@ const nPub = (n) => `${nf(n)} ${n === 1 ? 'publicación' : 'publicaciones'}`;
 const actMuni = { activa: false, clave: '', texto: '', error: false }; // actualización en curso o última terminada
 const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó traer en esta visita
 
+// Colores de la unidad como variables CSS.
+const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'}`;
 const muniImagen = (c) => (c.miniatura
   ? `<img class="mini" src="${esc(state.db.urlMiniatura(c.miniatura))}" alt="" loading="lazy">`
   : `<span class="mini mini-vacia">${icono('contenido')}</span>`);
@@ -1456,6 +1458,7 @@ function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
   });
   // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
   const form = $('#modal-form');
+  form.style.cssText = muniColor(unidad);
   $$('[data-destacar]', form).forEach((x) => { x.disabled = !puedeEditar(); });
   form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarMuni(e.target, porId); });
   $('#modal .cerrar').focus();
@@ -1587,11 +1590,11 @@ async function vistaMunicipales(v, sub) {
     <div class="cab-acciones">${enMes && puedeEditar() ? '<button class="btn btn-verde" id="btn-act-muni" title="Traer de Facebook lo publicado en el mes que estás viendo">Actualizar mes</button>' : ''}</div>
   </header>
   <div class="tabs" role="navigation" aria-label="Unidad municipal">${CONFIG.MUNICIPALES.map((u) =>
-    `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}>${esc(u.nombre)}</a>`).join('')}</div>
+    `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`).join('')}</div>
   <div class="tabs" role="group" aria-label="Filtro">${Object.entries(FILTROS_MUNI).map(([k, t]) =>
     `<button class="tab ${activo === k ? 'activo' : ''}" data-filtro-muni="${k}" aria-pressed="${activo === k}">${t}</button>`).join('')}</div>
   <div class="act-resultado" id="act-muni" data-clave="${enMes ? clave : ''}" role="status" hidden></div>
-  <div id="muni-res">${cuerpo}</div>`;
+  <div id="muni-res" style="${muniColor(unidad)}">${cuerpo}</div>`;
 
   if (enMes) {
     pintarActMuni(clave);
