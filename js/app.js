@@ -423,6 +423,17 @@ function feriadoTag(f) {
   return f ? `<span class="feriado-tag" title="${esc(feriadoTitulo(f))}">${esc(f.nombre)}</span>` : '';
 }
 
+// Encabezado de un día de la semana. El feriado va siempre al costado derecho de la fecha,
+// para que los turnos queden alineados entre los días.
+// Si hoy es feriado no caben los dos avisos: la fecha misma se marca en coral, sin "Hoy".
+const cabDia = (nombre, d) => {
+  const fer = feriadoDe(d);
+  const esHoy = d === iso(hoy());
+  return `<header><h3 ${esHoy && fer ? 'class="fecha-hoy" title="Hoy"' : ''}>${nombre} ${parse(d).getDate()}</h3>${fer ? feriadoTag(fer) : esHoy ? '<span class="badge-hoy">Hoy</span>' : ''}</header>`;
+};
+// Lo mismo en los calendarios por mes: nombre del feriado junto al número (en teléfono, solo la marca roja).
+const feriadoCab = (f) => (f ? `<span class="cal-feriado" title="${esc(feriadoTitulo(f))}">${esc(f.nombre)}</span><span class="feriado-rect" title="${esc(feriadoTitulo(f))}"></span>` : '');
+
 function flTags(lista) {
   return lista.map((t) => `<span class="fl-tag turno-${t.color}" title="Feriado legal: ${esc(t.nombre)}">FL ${esc(t.corto)}</span>`).join('');
 }
@@ -572,10 +583,10 @@ function agendaSemana(acts, ini) {
   return `<div class="agenda">${DIAS.map((nombre, i) => {
     const d = iso(sumar(ini, i));
     const delDia = acts.filter((a) => a.fecha === d);
-    const avisos = `${feriadoTag(feriadoDe(d))}${turnoTag(turnoDe(d))}${flTags(enFeriadoLegal(d))}`;
+    const avisos = `${turnoTag(turnoDe(d))}${flTags(enFeriadoLegal(d))}`;
     return `
-    <section class="ag-dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
-      <header><h3>${nombre} ${parse(d).getDate()}</h3>${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}</header>
+    <section class="ag-dia ${feriadoDe(d) ? 'es-feriado' : ''} ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+      ${cabDia(nombre, d)}
       <div class="ag-avisos">${avisos}</div>
       <div class="ag-lista">
         ${delDia.map((a, n) => agendaItem(a, n >= AGENDA_MAX)).join('') || '<div class="dia-vacio">Sin actividades</div>'}
@@ -844,8 +855,7 @@ async function vistaCalendario(v) {
         const efes = efemeridesDe(d).filter((e) => e.titulo.trim().toLowerCase() !== feriadoDe(d)?.nombre.trim().toLowerCase());
         return `
         <div class="cal-celda ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
-          <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoDe(d) ? `<span class="feriado-rect" title="${esc(feriadoTitulo(feriadoDe(d)))}"></span>` : ''}</div>
-          ${feriadoDe(d) ? `<div class="cal-feriado" title="${esc(feriadoTitulo(feriadoDe(d)))}">${esc(feriadoDe(d).nombre)}</div>` : ''}
+          <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoCab(feriadoDe(d))}</div>
           ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
           ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
           <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
@@ -913,11 +923,11 @@ function semanaTurnos(ini) {
     const d = iso(sumar(ini, i));
     const t = turnoDe(d);
     return `
-    <section class="ag-dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
-      <header><h3>${nombre} ${parse(d).getDate()}</h3>${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}</header>
+    <section class="ag-dia ${feriadoDe(d) ? 'es-feriado' : ''} ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+      ${cabDia(nombre, d)}
       <div class="sem-turno">
         ${t ? `<div class="sem-nombre turno-${t.color}">${esc(t.nombre)}</div>` : '<div class="dia-vacio">Sin turno</div>'}
-        ${feriadoTag(feriadoDe(d))}${flTags(enFeriadoLegal(d))}
+        ${flTags(enFeriadoLegal(d))}
       </div>
     </section>`;
   }).join('')}</div>`;
@@ -1142,8 +1152,7 @@ function calendarioMes(lista, mes, tipo) {
     const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
     return `
     <div class="cont-dia ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}">${d.getDate()}</button>${fer ? `<span class="feriado-rect" title="${esc(feriadoTitulo(fer))}"></span>` : ''}</div>
-      ${fer ? `<div class="cal-feriado" title="${esc(feriadoTitulo(fer))}">${esc(fer.nombre)}</div>` : ''}
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
       <div class="cont-lista">${visibles.map(item).join('')}
         ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
