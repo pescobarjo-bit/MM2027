@@ -61,7 +61,7 @@ const state = {
   cache: new Map(),
   repo: { destino: 'redes', q: '' },
   hist: {
-    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
+    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null, dest: { q: '', red: '', anio: '', mes: '' } },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
   muni: { ver: 'mes', mes: null, anio: null }, // Contenidos Municipales (ver FILTROS_MUNI)
@@ -983,7 +983,10 @@ async function vistaTurnos(v) {
 // ---------------------------------------------------------------------
 // ACTIVIDADES y CONTENIDOS por mes. Los contenidos llevan el logo de cada red; las actividades, su estado
 // ---------------------------------------------------------------------
-const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista', destacados: 'Destacados' }; // «Destacados» solo en los contenidos
+const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista', destacados: 'Destacados' };
+const tabsVista = (tipo, vista) => `
+  <div class="tabs" role="group" aria-label="Forma de ver ${tipo === 'contenido' ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).map(([k, t]) =>
+    `<button class="tab ${vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${vista === k}">${tipo === 'actividad' && k === 'destacados' ? 'Actividades destacadas' : t}</button>`).join('')}</div>`;
 const CONT_MAX = 3; // fichas visibles por día antes de "Ver más"
 const nDe = (tipo, n) => `${n} ${n === 1 ? tipo : { actividad: 'actividades', contenido: 'contenidos' }[tipo]}`;
 const nombreMes = (d) => `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
@@ -1592,9 +1595,95 @@ function rangoPeriodo(f, h = hoy()) {
   return { desde: f.desde || undefined, hasta: f.hasta || undefined, orden: 'desc' };
 }
 
+// Actividades destacadas: lista de los contenidos marcados «Destacado» (Alcalde y unidades), de todos los años.
+async function vistaDestacadas(v, hist) {
+  const f = hist.dest;
+  const [contenidos, municipales] = await Promise.all([
+    state.db.listarActividades({ destacados: true }),
+    state.db.listarMunicipales({ destacados: true }),
+  ]);
+  const todas = unirDestacados(contenidos, municipales).sort((a, b) => `${b.fecha}${b.hora || ''}`.localeCompare(`${a.fecha}${a.hora || ''}`));
+  const porId = new Map(todas.map((c) => [String(c.id), c]));
+  const anios = [...new Set(todas.map((c) => c.fecha.slice(0, 4)))];
+  // Si se quitó la última marca de un año, su filtro ya no existe.
+  if (f.anio && !anios.includes(f.anio)) f.anio = '';
+  const redes = [CONFIG.RED_ALCALDE, ...CONFIG.MUNICIPALES].map((r) => r.nombre);
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div><h1>Actividades</h1><p class="sub">Contenidos marcados como destacados, para planificar</p></div>
+    <div class="cab-acciones">${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}</div>
+  </header>
+  ${tabsVista('actividad', hist.vista)}
+  <div class="filtros">
+    <input type="search" id="d-q" placeholder="Buscar en el texto" aria-label="Buscar" value="${esc(f.q)}">
+    <select id="d-red" aria-label="Red"><option value="">Todas las redes</option>${opciones(Object.fromEntries(redes.map((n) => [n, n])), f.red)}</select>
+    <select id="d-mes" aria-label="Mes"><option value="">Todos los meses</option>${MESES.map((n, i) => {
+      const m = String(i + 1).padStart(2, '0');
+      return `<option value="${m}" ${m === f.mes ? 'selected' : ''}>${cap(n)}</option>`;
+    }).join('')}</select>
+    <select id="d-anio" aria-label="Año"><option value="">Todos los años</option>${anios.map((a) => `<option ${a === f.anio ? 'selected' : ''}>${a}</option>`).join('')}</select>
+  </div>
+  <div id="dest-res"></div>`;
+
+  const filtrar = () => {
+    const q = f.q.trim().toLowerCase();
+    return todas.filter((c) =>
+      (!f.red || c.red.nombre === f.red) &&
+      (!f.mes || c.fecha.slice(5, 7) === f.mes) &&
+      (!f.anio || c.fecha.startsWith(f.anio)) &&
+      (!q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q)));
+  };
+  const pintar = () => {
+    const res = filtrar();
+    let mesActual = '';
+    $('#dest-res').innerHTML = `
+      <p class="sub">${cuantos(res.length, 'destacada', 'destacadas')}</p>
+      ${res.length ? `
+      <div class="tabla-wrap"><table class="tabla dest-tabla">
+        <thead><tr><th>Fecha</th><th>Red</th><th>Contenido</th><th>Publicación</th></tr></thead>
+        <tbody>${res.map((c) => {
+          const mesTxt = nombreMes(parse(c.fecha));
+          const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="4">${mesTxt}</td></tr>` : '';
+          mesActual = mesTxt;
+          return `${sep}<tr data-dest="${esc(c.id)}" style="${destColor(c.red)}">
+            <td class="nowrap">${fechaCorta(c.fecha)}${c.hora ? ` <small>${hora(c.hora)}</small>` : ''}</td>
+            <td class="nowrap"><span class="tag dest-tag">${esc(c.red.nombre)}</span></td>
+            <td><div class="dest-celda">${muniImagen(c)}<button type="button" class="dest-abrir">${esc(c.titulo)}</button></div></td>
+            <td class="nowrap">${c.enlaces.map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.red)}</a>`).join(' · ')}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>` : vacio(todas.length ? 'No hay destacadas con esos filtros' : 'Aún no hay contenidos marcados como destacados')}`;
+  };
+  pintar();
+
+  for (const [id, campo] of [['#d-q', 'q'], ['#d-red', 'red'], ['#d-mes', 'mes'], ['#d-anio', 'anio']]) {
+    $(id).addEventListener('input', (e) => { f[campo] = e.target.value; pintar(); });
+  }
+  $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { hist.vista = b.dataset.vistaMes; router(); }));
+  mostrarDia = null;
+  $('#dest-res').addEventListener('click', (e) => {
+    if (e.target.closest('a')) return; // el enlace no abre la ventana
+    const c = porId.get(e.target.closest('[data-dest]')?.dataset.dest);
+    if (c) abrirModal({ titulo: `${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}`, soloLectura: true, cuerpo: destDia(c) });
+  });
+  if (puedeEditar()) $('#btn-csv').onclick = () => descargarCSV(`actividades_destacadas_${iso(hoy())}`, ['fecha', 'hora', 'red', 'contenido', 'enlaces'],
+    filtrar().map((c) => [c.fecha, hora(c.hora), c.red.nombre, c.titulo, c.enlaces.map((x) => x.url).join(' ')]));
+}
+
+// Separado por punto y coma y con BOM, para que Excel en español lo abra bien.
+function descargarCSV(nombre, cols, filas) {
+  const celda = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const csv = [cols.join(';'), ...filas.map((fila) => fila.map(celda).join(';'))].join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  Object.assign(document.createElement('a'), { href: url, download: `${nombre}.csv` }).click();
+  URL.revokeObjectURL(url);
+}
+
 async function vistaHistorico(v, tipo = 'actividad') {
   const esCont = tipo === 'contenido';
   const f = state.hist[tipo];
+  if (!esCont && f.vista === 'destacados') return vistaDestacadas(v, f);
   // Contenidos llega hasta hoy, salvo que se elija otra fecha. Actividades usa el período elegido.
   const hasta = esCont ? f.hasta || iso(hoy()) : f.hasta;
   // Se ve por mes en el calendario (se lee el año completo) o como lista.
@@ -1635,8 +1724,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     </div>
   </header>
   ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
-  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).filter(([k]) => esCont || k !== 'destacados').map(([k, t]) =>
-    `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>
+  ${tabsVista(tipo, f.vista)}
   ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
   <div class="filtros">
@@ -1752,18 +1840,14 @@ async function vistaHistorico(v, tipo = 'actividad') {
     const cols = esCont
       ? ['fecha', 'hora', 'titulo', 'categoria', 'canal', 'estado', 'responsable', ...CONFIG.ENLACES.map((e) => e.campo), 'carpeta_drive', 'descripcion']
       : ['fecha', 'hora', 'titulo', 'categoria', 'lugar', 'estado', 'responsable', 'enlace', 'descripcion'];
-    const celda = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
     const valor = (a, c) => {
       if (c === 'carpeta_drive') return (carpetas.get(a.id) || []).map((x) => x.url).join(' ');
       if (c === 'responsable') return responsableDe(a);
       if (c === 'estado' && !esCont) return estadosDe(tipo)[a.estado];
       return a[c];
     };
-    const csv = [cols.join(';'), ...filtrar().filter((a) => !enCal || a.fecha.startsWith(f.mes.slice(0, 7))).map((a) => cols.map((c) => celda(valor(a, c))).join(';'))].join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-    const link = Object.assign(document.createElement('a'), { href: url, download: `${esCont ? 'contenidos' : 'actividades'}_${enCal ? f.mes.slice(0, 7) : iso(hoy())}.csv` });
-    link.click();
-    URL.revokeObjectURL(url);
+    descargarCSV(`${esCont ? 'contenidos' : 'actividades'}_${enCal ? f.mes.slice(0, 7) : iso(hoy())}`, cols,
+      filtrar().filter((a) => !enCal || a.fecha.startsWith(f.mes.slice(0, 7))).map((a) => cols.map((c) => valor(a, c))));
   };
 }
 

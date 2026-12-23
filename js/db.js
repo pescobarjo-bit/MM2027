@@ -54,7 +54,7 @@ async function crearSupabase(cfg) {
       return ok(await sb.from('perfiles').select('*').eq('id', s.user.id).maybeSingle());
     },
 
-    async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
+    async listarActividades({ desde, hasta, orden = 'asc', destacados = false } = {}) {
       // Supabase entrega como máximo 1.000 filas por consulta: se piden por páginas.
       const PAGINA = 1000;
       const filas = [];
@@ -62,6 +62,7 @@ async function crearSupabase(cfg) {
         let q = sb.from('actividades').select('*');
         if (desde) q = q.gte('fecha', desde);
         if (hasta) q = q.lte('fecha', hasta);
+        if (destacados) q = q.eq('destacado', true);
         q = q.order('fecha', { ascending: orden === 'asc' })
              .order('hora', { ascending: true, nullsFirst: true })
              .order('id')
@@ -307,8 +308,8 @@ function crearDemo() {
     async salir() { datos.sesion = null; guardar(); avisar(); },
     async miPerfil() { return datos.perfiles.find((p) => p.id === datos.sesion?.user.id) ?? null; },
 
-    async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
-      const r = datos.actividades.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta));
+    async listarActividades({ desde, hasta, orden = 'asc', destacados = false } = {}) {
+      const r = datos.actividades.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta) && (!destacados || a.destacado));
       return ordenar(r.map((a) => ({ destacado: false, ...a })), orden);
     },
     async guardarActividad(a) {
