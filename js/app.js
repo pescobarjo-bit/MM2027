@@ -67,6 +67,7 @@ const state = {
     actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
+  muni: { ver: 'mes', mes: null, anio: null }, // Contenidos Municipales (ver FILTROS_MUNI)
   inicioPeriodo: 'semana', // filtro de tiempo del Dashboard (ver PERIODOS_DASH)
   metricasPeriodo: 'semana', // filtro de tiempo de Métricas (ver PERIODOS_MET)
   efeMes: new Date().getMonth() + 1,
@@ -274,6 +275,7 @@ function renderShell() {
     ['turnos', 'Turnos'],
     ['actividades', 'Actividades'],
     ['contenidos', 'Contenidos'],
+    ['municipales', 'Contenidos Municipales'],
     ['efemerides', 'Efemérides'],
     ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
     ['redes', 'Redes'],
@@ -340,7 +342,9 @@ async function router() {
   if (!state.perfil || state.perfil.rol === 'pendiente') return;
   const vista = $('#vista');
   if (!vista) return;
-  let ruta = location.hash.replace(/^#\/?/, '') || 'inicio';
+  // "sub": lo que sigue a la sección, como la unidad en #/municipales/seguridad.
+  let [ruta, sub] = location.hash.replace(/^#\/?/, '').split('/');
+  ruta ||= 'inicio';
   if (ruta === 'dashboard') ruta = 'inicio';
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   if (ruta === 'repositorio' && !veRepositorio()) ruta = 'inicio';
@@ -349,6 +353,7 @@ async function router() {
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
     efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas, repositorio: vistaRepositorio,
+    municipales: (v) => vistaMunicipales(v, sub),
   };
   const fn = vistas[ruta] || vistaInicio;
   $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === (ruta === 'historico' ? 'actividades' : ruta)));
@@ -1362,6 +1367,263 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
   });
   $('#modal .cerrar').focus();
   if (elegido && lista.length > 1) $('.dia-cont.elegido', form)?.scrollIntoView({ block: 'center' });
+}
+
+// ---------------------------------------------------------------------
+// CONTENIDOS MUNICIPALES (ruta #/municipales/<unidad>): publicaciones de Facebook de cada unidad
+// ---------------------------------------------------------------------
+const FILTROS_MUNI = { mes: 'Este mes', mes_anterior: 'Mes anterior', anio: 'Todo el año', destacados: 'Destacados' };
+const nPub = (n) => `${nf(n)} ${n === 1 ? 'publicación' : 'publicaciones'}`;
+const actMuni = { activa: false, clave: '', texto: '', error: false }; // actualización en curso o última terminada
+const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó traer en esta visita
+
+// Colores de la unidad como variables CSS.
+const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'}`;
+const muniImagen = (c) => (c.miniatura
+  ? `<img class="mini" src="${esc(state.db.urlMiniatura(c.miniatura))}" alt="" loading="lazy">`
+  : `<span class="mini mini-vacia">${icono('contenido')}</span>`);
+const muniCheck = (c) => `<label class="muni-check"><input type="checkbox" data-destacar="${esc(c.id)}" ${c.destacado ? 'checked' : ''} ${puedeEditar() ? '' : 'disabled'}> Destacado</label>`;
+const muniEnlace = (c, texto) => `<a href="${esc(c.enlace)}" target="_blank" rel="noopener" aria-label="Ver la publicación en Facebook">${logoRed('Facebook')} ${texto}</a>`;
+
+// Ficha pequeña de una publicación, para el calendario y para los destacados.
+const muniFicha = (c, conFecha = false) => `
+  <article class="muni-item ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}">
+    <button type="button" class="muni-abrir" data-ver-muni="${esc(c.id)}">
+      <span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>
+      ${conFecha ? `<span class="muni-fecha">${fechaCorta(c.fecha)}</span>` : ''}
+      <span class="muni-copy">${esc(c.copy || 'Publicación sin texto')}</span>
+    </button>
+    <div class="muni-pie">${muniEnlace(c, 'Ver enlace')}${muniCheck(c)}</div>
+  </article>`;
+
+function muniCalendario(porDia, mes) {
+  const hISO = iso(hoy());
+  const fin = sumar(lunes(new Date(mes.getFullYear(), mes.getMonth() + 1, 0)), 6);
+  const celdas = [];
+  for (let d = lunes(mes); iso(d) <= iso(fin); d = sumar(d, 1)) {
+    if (d.getMonth() !== mes.getMonth()) { celdas.push('<div class="cont-dia fuera"></div>'); continue; }
+    const f = iso(d);
+    const del = porDia.get(f) || [];
+    const fer = feriadoDe(f);
+    const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
+    celdas.push(`
+    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-muni="${f}">
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nPub(del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
+      <div class="cont-lista">${visibles.map((c) => muniFicha(c)).join('')}
+        ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
+      ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
+    </div>`);
+  }
+  return `<div class="cal">${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}${celdas.join('')}</div>`;
+}
+
+// Marca o quita "Destacado". Si no se puede guardar, la casilla vuelve a como estaba.
+async function destacarMuni(caja, porId) {
+  const id = caja.dataset.destacar;
+  const valor = caja.checked;
+  const mostrar = (x) => {
+    porId.get(id).destacado = x;
+    $$('[data-destacar]').filter((b) => b.dataset.destacar === id).forEach((b) => {
+      b.checked = x;
+      b.closest('[data-muni]').classList.toggle('destacado', x);
+    });
+  };
+  caja.disabled = true;
+  mostrar(valor);
+  try {
+    await state.db.destacarMunicipal(id, valor);
+  } catch (e) {
+    mostrar(!valor);
+    toast(`No se pudo guardar. ${e.message}`, 'error');
+  }
+  caja.disabled = false;
+}
+
+// Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
+function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
+  abrirModal({
+    titulo: `${unidad.nombre} · ${fechaLarga(fecha)}`,
+    soloLectura: true,
+    cuerpo: lista.length ? lista.map((c) => `
+      <article class="dia-cont muni-dia ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}">
+        <div class="dia-cuerpo">
+          <div class="dia-info">
+            <div class="item-meta">${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
+            <p class="dia-texto">${esc(c.copy || 'Publicación sin texto')}</p>
+          </div>
+          <div class="dia-mini" data-mini-muni="${esc(c.id)}">${muniImagen(c)}</div>
+        </div>
+        <div class="dia-acciones">${muniEnlace(c, 'Ver en Facebook').replace('<a ', '<a class="btn btn-sec" ')}${muniCheck(c)}</div>
+      </article>`).join('') : vacio('Sin publicaciones este día'),
+  });
+  // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
+  const form = $('#modal-form');
+  form.style.cssText = muniColor(unidad);
+  $$('[data-destacar]', form).forEach((x) => { x.disabled = !puedeEditar(); });
+  form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarMuni(e.target, porId); });
+  $('#modal .cerrar').focus();
+  if (elegido && lista.length > 1) $$('[data-muni]', form).find((x) => x.dataset.muni === elegido)?.scrollIntoView({ block: 'center' });
+}
+
+// Copia las imágenes que falten en un mes. Se intenta una vez por visita y solo si puede editar.
+async function completarMuni(unidad, mes, porId) {
+  const clave = `${unidad.id}|${mes}`;
+  if (!puedeEditar() || muniBuscadas.has(clave) || ![...porId.values()].some((c) => c.miniatura === null)) return;
+  muniBuscadas.add(clave);
+  const [y, m] = mes.split('-').map(Number);
+  const omitir = [];
+  try {
+    for (let pendientes = 1; pendientes > 0;) {
+      const res = await state.db.miniaturasMunicipales({ unidad: unidad.id, desde: `${mes}-01`, hasta: iso(new Date(y, m, 0)), omitir });
+      omitir.push(...res.fallidos);
+      pendientes = res.pendientes;
+      for (const [id, archivo] of Object.entries(res.miniaturas)) {
+        const c = porId.get(id);
+        if (!c) continue;
+        c.miniatura = archivo;
+        $$('[data-mini-muni]').filter((x) => x.dataset.miniMuni === id).forEach((x) => { x.innerHTML = muniImagen(c); });
+      }
+    }
+  } catch (e) {
+    if (esAdmin()) toast(`No se pudieron traer las imágenes. ${e.message}`, 'error');
+  }
+}
+
+function pintarActMuni(clave) {
+  const btn = $('#btn-act-muni');
+  if (btn) { btn.disabled = actMuni.activa; btn.textContent = actMuni.activa ? 'Actualizando' : 'Actualizar mes'; }
+  const caja = $('#act-muni');
+  if (!caja) return;
+  caja.hidden = !actMuni.texto || actMuni.clave !== clave;
+  caja.innerHTML = `<p class="${actMuni.error ? 'act-falla' : ''}">${esc(actMuni.texto)}</p>`;
+}
+
+// Botón "Actualizar mes": trae de Facebook lo publicado en el mes que se está viendo.
+async function actualizarMuni(unidad, mes, clave) {
+  if (actMuni.activa || !puedeEditar()) return;
+  const ult = iso(new Date(mes.getFullYear(), mes.getMonth() + 1, 0));
+  const hasta = ult < iso(hoy()) ? ult : iso(hoy());
+  Object.assign(actMuni, { activa: true, clave, error: false, texto: `Buscando en Facebook lo publicado en ${nombreMes(mes).toLowerCase()}. Puede tardar un par de minutos: no cierres ni recargues la página.` });
+  pintarActMuni(clave);
+  try {
+    const r = await state.db.actualizarMunicipales({ unidad: unidad.id, desde: iso(mes), hasta });
+    actMuni.texto = r.nuevos ? `${nPub(r.nuevos)} ${r.nuevos === 1 ? 'agregada' : 'agregadas'}.` : 'Todo está al día: no hay publicaciones nuevas en este mes.';
+    muniBuscadas.delete(clave);
+  } catch (e) {
+    Object.assign(actMuni, { error: true, texto: `No se pudo actualizar. ${e.message} Presiona Actualizar mes para intentarlo de nuevo.` });
+  }
+  actMuni.activa = false;
+  const aqui = $('#act-muni')?.dataset.clave === clave;
+  if (aqui && !actMuni.error && $('#modal').hidden) await router();
+  else pintarActMuni($('#act-muni')?.dataset.clave);
+  if (!aqui) toast(`${unidad.nombre}, ${nombreMes(mes).toLowerCase()}: ${actMuni.texto}`, actMuni.error ? 'error' : 'ok');
+}
+
+async function vistaMunicipales(v, sub) {
+  const unidad = CONFIG.MUNICIPALES.find((u) => u.id === sub) || CONFIG.MUNICIPALES[0];
+  const f = state.muni;
+  const h = hoy();
+  const mesDe = (n) => iso(new Date(h.getFullYear(), h.getMonth() + n, 1));
+  f.mes ||= mesDe(0);
+  f.anio ||= h.getFullYear();
+  const primero = `${CONFIG.MUNICIPALES_DESDE}-01-01`;
+  const enMes = f.ver === 'mes';
+  const mes = parse(f.mes);
+  const anio = enMes ? mes.getFullYear() : f.anio;
+  const finMes = iso(new Date(mes.getFullYear(), mes.getMonth() + 1, 0));
+
+  const [lista, fechas] = await Promise.all([
+    state.db.listarMunicipales({
+      unidad: unidad.id,
+      ...(enMes ? { desde: f.mes, hasta: finMes } : f.ver === 'anio' ? { desde: `${anio}-01-01`, hasta: `${anio}-12-31` } : { destacados: true }),
+    }),
+    // Solo para contar las publicaciones de cada mes del año.
+    enMes ? state.db.listarMunicipales({ unidad: unidad.id, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, soloFechas: true }) : [],
+  ]);
+  const porId = new Map(lista.map((c) => [c.id, c]));
+  const porDia = new Map();
+  for (const c of lista) porDia.set(c.fecha, [...(porDia.get(c.fecha) || []), c]);
+  const activo = enMes ? (f.mes === mesDe(0) ? 'mes' : f.mes === mesDe(-1) ? 'mes_anterior' : '') : f.ver;
+  const clave = `${unidad.id}|${f.mes.slice(0, 7)}`;
+  const nav = (ant, sig, titulo, extra = '') => `
+    <div class="cal-nav">
+      <button class="btn btn-sec" data-ir="${ant}" aria-label="Anterior" ${ant ? '' : 'disabled'}>‹</button>
+      <h2 aria-live="polite">${titulo}</h2>
+      <button class="btn btn-sec" data-ir="${sig}" aria-label="Siguiente" ${sig ? '' : 'disabled'}>›</button>${extra}
+    </div>`;
+
+  let cuerpo;
+  if (enMes) {
+    const porMes = Array(12).fill(0);
+    fechas.forEach((x) => { porMes[Number(x.fecha.slice(5, 7)) - 1] += 1; });
+    const mover = (n) => { const x = iso(new Date(mes.getFullYear(), mes.getMonth() + n, 1)); return x >= primero && x <= mesDe(0) ? x : ''; };
+    cuerpo = `
+      <div class="cont-cab">${nav(mover(-1), mover(1), nombreMes(mes))}
+        <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
+      <div class="cont-meses" role="group" aria-label="Meses de ${anio}">${MESES.map((m, i) => {
+        const x = iso(new Date(anio, i, 1));
+        return `<button class="cont-mes ${x === f.mes ? 'activo' : ''}" data-ir="${x}" aria-pressed="${x === f.mes}" aria-label="${cap(m)}: ${nPub(porMes[i])}" ${x > mesDe(0) ? 'disabled' : ''}><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`;
+      }).join('')}</div>
+      ${lista.length ? '' : `<p class="sub cont-sin">No hay publicaciones registradas en ${MESES[mes.getMonth()]}</p>`}
+      ${muniCalendario(porDia, mes)}`;
+  } else if (f.ver === 'anio') {
+    const meses = MESES.map((_, i) => new Date(anio, i, 1)).filter((m) => lista.some((c) => c.fecha.startsWith(iso(m).slice(0, 7))));
+    cuerpo = `
+      <div class="cont-cab">${nav(anio > CONFIG.MUNICIPALES_DESDE ? anio - 1 : '', anio < h.getFullYear() ? anio + 1 : '', anio)}
+        <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
+      ${meses.map((m) => `<section class="muni-mes"><h2>${nombreMes(m)}</h2>${muniCalendario(porDia, m)}</section>`).join('')
+        || vacio(`No hay publicaciones registradas en ${anio}`)}`;
+  } else {
+    // Lo más reciente primero, agrupado por mes.
+    const grupos = new Map();
+    for (const c of [...lista].reverse()) grupos.set(c.fecha.slice(0, 7), [...(grupos.get(c.fecha.slice(0, 7)) || []), c]);
+    cuerpo = `
+      <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
+      ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
+        <div class="muni-grilla">${del.map((c) => muniFicha(c, true)).join('')}</div></section>`).join('')
+        || vacio('Aún no hay contenidos destacados. Marca la casilla «Destacado» de una publicación para verla aquí')}`;
+  }
+
+  v.innerHTML = `
+  <header class="vista-cab">
+    <div><h1>Contenidos Municipales</h1><p class="sub">Publicaciones de Facebook de cada unidad municipal desde ${CONFIG.MUNICIPALES_DESDE}</p></div>
+    <div class="cab-acciones">${enMes && puedeEditar() ? '<button class="btn btn-verde" id="btn-act-muni" title="Traer de Facebook lo publicado en el mes que estás viendo">Actualizar mes</button>' : ''}</div>
+  </header>
+  <div class="tabs" role="navigation" aria-label="Unidad municipal">${CONFIG.MUNICIPALES.map((u) =>
+    `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`).join('')}</div>
+  <div class="tabs" role="group" aria-label="Filtro">${Object.entries(FILTROS_MUNI).map(([k, t]) =>
+    `<button class="tab ${activo === k ? 'activo' : ''}" data-filtro-muni="${k}" aria-pressed="${activo === k}">${t}</button>`).join('')}</div>
+  <div class="act-resultado" id="act-muni" data-clave="${enMes ? clave : ''}" role="status" hidden></div>
+  <div id="muni-res" style="${muniColor(unidad)}">${cuerpo}</div>`;
+
+  if (enMes) {
+    pintarActMuni(clave);
+    $('#btn-act-muni')?.addEventListener('click', () => actualizarMuni(unidad, mes, clave));
+    completarMuni(unidad, f.mes.slice(0, 7), porId);
+  }
+  $$('[data-filtro-muni]', v).forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.filtroMuni;
+    f.ver = k === 'mes_anterior' ? 'mes' : k;
+    if (k === 'mes') f.mes = mesDe(0);
+    if (k === 'mes_anterior') f.mes = mesDe(-1);
+    if (k === 'anio') f.anio = h.getFullYear();
+    router();
+  }));
+  const res = $('#muni-res');
+  res.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarMuni(e.target, porId); });
+  res.addEventListener('click', (e) => {
+    const ir = e.target.closest('[data-ir]')?.dataset.ir;
+    if (ir) {
+      if (enMes) f.mes = ir; else f.anio = Number(ir);
+      return router();
+    }
+    if (e.target.closest('a, label')) return;
+    const id = e.target.closest('[data-muni]')?.dataset.muni;
+    const fecha = e.target.closest('[data-dia-muni]')?.dataset.diaMuni || (id && porId.get(id).fecha);
+    if (!fecha) return;
+    const delDia = f.ver === 'destacados' ? [porId.get(id)] : porDia.get(fecha) || [];
+    abrirDiaMuni(unidad, fecha, delDia, porId, id);
+  });
 }
 
 // ---------------------------------------------------------------------

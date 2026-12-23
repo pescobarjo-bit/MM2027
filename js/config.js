@@ -26,6 +26,24 @@ export const CONFIG = {
     'Seguridad Pública', 'Cultura', 'Veterinaria', 'Turismo', 'Gabinete', 'Biblioteca', 'Externo',
   ],
 
+  // Subpestañas de Contenidos Municipales, en orden de importancia. "id" se guarda en la base de datos:
+  // para sumar una unidad, agrégala aquí, en supabase/contenidos_municipales.sql y en la función "municipales".
+  // "color" es el del logo de la unidad. "color2" es el segundo color del logo: Seguridad y Salud usan el mismo azul.
+  // "letra" es la del texto sobre el color, cuando no es blanca.
+  MUNICIPALES: [
+    { id: 'municipalidad', nombre: 'Linares Municipalidad', color: '#00A8E2', letra: '#1A1D23' },
+    { id: 'seguridad',     nombre: 'Linares Seguridad',     color: '#2C4491', color2: '#FFED00', letra: '#FFED00' },
+    { id: 'deportes',      nombre: 'Linares Deportes',      color: '#C20E1A' },
+    { id: 'dideco',        nombre: 'Linares Dideco',        color: '#CB501C' },
+    { id: 'cultura',       nombre: 'Linares Cultura',       color: '#53297F' },
+    { id: 'salud',         nombre: 'Linares Salud',         color: '#2C4491' },
+    { id: 'turismo',       nombre: 'Linares Turismo',       color: '#0090AB' },
+    { id: 'medioambiente', nombre: 'Linares Medioambiente', color: '#289548' },
+    { id: 'biblioteca',    nombre: 'Linares Biblioteca',    color: '#934217' },
+    { id: 'veterinaria',   nombre: 'Linares Veterinaria',   color: '#215EAA', color2: '#B7CE02' },
+  ],
+  MUNICIPALES_DESDE: 2025, // primer año cargado
+
   // Enlaces del contenido publicado (campo de la base de datos y etiqueta).
   ENLACES: [
     { campo: 'enlace_facebook', red: 'Facebook' },
