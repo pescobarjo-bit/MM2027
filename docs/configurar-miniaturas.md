@@ -1,6 +1,6 @@
 # Configurar las miniaturas de los contenidos
 
-En **Contenidos**, el detalle de cada publicación muestra su imagen en un cuadrado a la derecha. La función `miniaturas` busca la imagen en Facebook o Instagram, con la misma clave de Windsor.ai que usan las métricas, y guarda una copia en Supabase.
+En **Contenidos Mario Meza**, cada publicación muestra su imagen, en el calendario y en el detalle del día. La función `miniaturas` busca la imagen en Facebook o Instagram, con la misma clave de Windsor.ai que usan las métricas, y guarda una copia en Supabase.
 
 Haz estos pasos una sola vez y en este orden. La función `metricas` ya debe estar funcionando.
 
@@ -20,7 +20,7 @@ Haz estos pasos una sola vez y en este orden. La función `metricas` ya debe est
 
 ## 3. Traer las imágenes
 
-Abre **Contenidos** y entra a cada mes. La primera vez, las imágenes de ese mes aparecen poco a poco mientras la página sigue abierta. Después quedan guardadas y las ven todos los usuarios.
+Abre **Contenidos Mario Meza** y entra a cada mes. La primera vez, las imágenes de ese mes aparecen poco a poco mientras la página sigue abierta. Después quedan guardadas y las ven todos los usuarios.
 
 ## Cuándo una publicación queda sin imagen
 

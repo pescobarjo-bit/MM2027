@@ -137,7 +137,7 @@ nav a.activo { background: var(--azul-osc); }
 /* Hoy: marco y fondo con el color de quien está de turno (variables --t-*); azul si no hay turno. */
 .ag-dia.es-hoy { background: color-mix(in srgb, var(--t-fondo, #dff0fa) 45%, #fff); box-shadow: inset 0 0 0 2px var(--t-borde, var(--azul)); border-radius: 8px; }
 .ag-dia.es-hoy h3 { color: var(--t-texto, var(--azul-osc)); font-size: 16px; }
-.agenda .ag-dia.es-feriado, .cal-celda.es-feriado, .cont-dia.es-feriado { background: var(--feriado); }
+.agenda .ag-dia.es-feriado, .cont-dia.es-feriado { background: var(--feriado); }
 .ag-avisos { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .ag-avisos > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ag-item { display: block; width: 100%; font: inherit; text-align: left; color: inherit; background: none; border: 0; border-top: 1px solid var(--borde); padding: 8px 0; cursor: pointer; }
@@ -166,19 +166,10 @@ nav a.activo { background: var(--azul-osc); }
 }
 
 /* ---------- Tarjetas ---------- */
-.item {
-  border: 1px solid var(--borde); border-radius: 8px;
-  padding: 12px; margin-bottom: 8px; cursor: pointer; background: var(--blanco);
-}
-.item:hover { background: #f5fbfe; border-color: #c5cfdd; }
-.item.estado-cancelada { opacity: .6; }
-.item.estado-cancelada h4 { text-decoration: line-through; }
-.item h4 { font-size: 14px; font-weight: 600; margin-top: 4px; }
-.item h4 time { margin-right: 8px; font-variant-numeric: tabular-nums; }
 .item-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .item-sub { color: var(--texto-2); font-size: 13px; }
 
-.tag .ico, .chip .ico { width: 12px; height: 12px; }
+.tag .ico { width: 12px; height: 12px; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 4px; background: var(--neutro); color: var(--texto-2); }
 .estado { font-size: 12px; font-weight: 500; margin-left: auto; }
 .estado.estado-realizada { color: var(--verde); }
@@ -193,16 +184,12 @@ nav a.activo { background: var(--azul-osc); }
 .estado-caja.estado-publicada.estado { background: var(--azul-claro); color: var(--azul-osc); }
 .estado-caja.estado-cancelada.estado { background: var(--rojo-claro); }
 .estado-caja.estado-suspendida.estado { background: var(--aviso); color: #6b4600; }
-.item.estado-suspendida { opacity: .75; }
 
 
 .efe-tag {
   border: 0; font: inherit; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 4px;
   background: var(--neutro); color: var(--texto-2); cursor: pointer; text-align: left;
 }
-.efe-item { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid var(--borde); cursor: pointer; }
-.efe-item:first-of-type { border-top: 0; }
-.efe-item:hover .efe-titulo { color: var(--azul); }
 .efe-fecha {
   width: 46px; flex-shrink: 0; text-align: center; background: var(--neutro); color: var(--texto);
   border-radius: 8px; padding: 4px 0; display: flex; flex-direction: column; align-self: flex-start;
@@ -215,34 +202,12 @@ nav a.activo { background: var(--azul-osc); }
 /* ---------- Calendario ---------- */
 .cal-nav { display: flex; align-items: center; gap: 8px; }
 .cal-nav h1 { min-width: 210px; text-align: center; }
-.cal-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; margin-top: 12px; }
 .cal {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: var(--borde); gap: 1px;
   border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden;
 }
 .cal-dia-nombre { background: var(--fondo); text-align: center; font-size: 12px; font-weight: 500; color: var(--texto-2); padding: 8px 0; }
-.cal-celda { background: var(--blanco); min-height: 124px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.cal-celda:not(.es-feriado):hover { background: #f0f9fe; }
-.cal-celda.fuera:not(.es-feriado) { background: #fafbfc; }
-.cal-celda.fuera .cal-num { color: #6b727e; }
-.cal-celda.sel { box-shadow: inset 0 0 0 2px var(--azul); }
 .cal-num { font-size: 13px; font-weight: 500; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; }
-.cal-celda.es-hoy .cal-num { background: var(--coral); color: var(--texto); }
-.cal-efe { font-size: 12px; color: var(--texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cal-chips { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.chip {
-  border: 0; font: inherit; font-size: 12px; text-align: left; padding: 0; border-radius: 4px;
-  background: none; color: var(--texto); cursor: pointer; min-height: 20px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%;
-}
-.chip:hover { color: var(--azul); }
-.chip.estado-cancelada { text-decoration: line-through; opacity: .6; }
-.mas { font-size: 12px; color: var(--texto-2); padding-left: 4px; }
-.cal-puntos { display: none; gap: 4px; flex-wrap: wrap; }
-.punto { width: 6px; height: 6px; border-radius: 50%; background: var(--texto-2); display: inline-block; }
-.punto.tipo-contenido { background: none; border: 1.5px solid var(--texto-2); }
-.punto.efe { background: #a9afb9; border-radius: 1px; transform: rotate(45deg); }
-.cal-detalle { position: sticky; top: 16px; }
 
 /* ---------- Filtros y tabla ---------- */
 .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -302,10 +267,6 @@ nav a.activo { background: var(--azul-osc); }
 .toast-error { background: var(--rojo); }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1100px) {
-  .cal-layout { grid-template-columns: 1fr; }
-  .cal-detalle { position: static; }
-}
 @media (max-width: 800px) {
   .layout { flex-direction: column; }
   .sidebar { width: 100%; height: auto; max-height: 100vh; z-index: 20; padding: 8px 16px; }
@@ -325,9 +286,6 @@ nav a.activo { background: var(--azul-osc); }
   .stat { padding: 16px; }
   .panel { padding: 16px; }
   h1 { font-size: 20px; }
-  .cal-celda { min-height: 64px; }
-  .cal-chips, .cal-efe { display: none; }
-  .cal-puntos { display: flex; }
   .cal-nav h1 { min-width: 0; font-size: 20px; }
   .fila { flex-direction: column; gap: 0; }
   .filtros select { flex: 1 1 calc(50% - 4px); min-width: 0; }
@@ -346,20 +304,8 @@ nav a.activo { background: var(--azul-osc); }
   display: inline-block; font-size: 12px; font-weight: 600; border-radius: 99px; padding: 2px 8px;
   background: var(--t-fondo); color: var(--t-texto); border: 1px solid var(--t-borde); white-space: nowrap;
 }
-.cal-turno {
-  font-size: 12px; font-weight: 500; border-radius: 4px; padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  background: var(--t-fondo); color: var(--t-texto); border-left: 4px solid var(--t-borde);
-}
-.punto.turno-azul, .punto.turno-amarillo, .punto.turno-verde, .punto.turno-gris { background: var(--t-borde); }
-.turno-dia {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  border-radius: 8px; padding: 8px 12px; margin-bottom: 12px;
-  background: var(--t-fondo, var(--fondo)); color: var(--t-texto, var(--texto-2)); border-left: 4px solid var(--t-borde, var(--borde));
-}
-.turno-dia-et { font-size: 13px; font-weight: 500; }
 .turno-select { font: inherit; font-size: 12px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--borde); background: #fff; max-width: 100%; }
 .turno-select.turno-azul, .turno-select.turno-amarillo, .turno-select.turno-verde, .turno-select.turno-gris { background: var(--t-fondo); border-color: var(--t-borde); color: var(--t-texto); font-weight: 600; }
-.turno-select-grande { font-size: 14px; padding: 4px 8px; }
 .turno-leyenda { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; }
 .turno-leyenda .turno-tag { font-size: 13px; padding: 4px 12px; }
 .tm-anio { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
@@ -378,10 +324,6 @@ nav a.activo { background: var(--azul-osc); }
 .tm-celda { position: relative; }
 .tm-celda .turno-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .tm-celda:has(.turno-select):hover { box-shadow: 0 0 0 2px var(--azul); }
-.turno-leyenda-mini { margin-left: 12px; white-space: nowrap; }
-@media (max-width: 800px) {
-  .cal-turno { display: none; }
-}
 
 /* ---------- Feriados nacionales y feriados legales ---------- */
 .feriado-rect { display: inline-block; width: 14px; height: 7px; background: #d81b1b; border-radius: 2px; vertical-align: middle; }
@@ -399,7 +341,6 @@ nav a.activo { background: var(--azul-osc); }
   background: #fff; color: var(--t-texto); border: 1px dashed var(--t-borde);
 }
 .aviso-feriado { display: flex; align-items: center; gap: 8px; color: #b71c1c; background: #fdecec; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; font-size: 14px; }
-.aviso-fl { font-size: 13px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .tm-celda .feriado-rect { position: absolute; top: 2px; right: 2px; width: 10px; height: 5px; }
 .tm-celda.es-feriado .tm-num { color: var(--rojo); }
 .tm-fl { display: flex; gap: 1px; justify-content: center; flex-wrap: wrap; }
@@ -645,7 +586,10 @@ a.tab.activo .muni-color { display: none; }
 .muni-check input:disabled, .muni-check:has(input:disabled) { cursor: default; }
 .form label.muni-check { display: inline-flex; min-height: 36px; margin: 0 0 0 auto; font-size: 14px; gap: 8px; color: var(--texto); }
 .form label.muni-check input { margin: 0; }
-.muni-pie a { display: inline-flex; align-items: center; gap: 4px; }
+.muni-pie a, .muni-red { display: inline-flex; align-items: center; gap: 4px; }
+.muni-red { color: var(--texto-2); }
+.muni-estado { display: inline-flex; align-items: center; gap: 4px; color: var(--texto-2); }
+.muni-estado .estado { margin: 0; }
 .muni-dia time { margin-left: 0; }
 .muni-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .muni-grilla .muni-abrir .mini { height: 160px; }

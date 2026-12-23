@@ -1,6 +1,6 @@
 # Botón «Actualizar» de Contenidos
 
-Trae a **Contenidos** lo publicado en Facebook e Instagram en los últimos 7 días, contando hoy. Lo ven el Administrador y los Editores.
+Trae a **Contenidos Mario Meza** lo publicado en Facebook e Instagram en los últimos 7 días, contando hoy. Lo ven el Administrador y los Editores.
 
 ## Antes de usarlo por primera vez
 
@@ -23,7 +23,7 @@ Puede tardar un par de minutos. Se puede cambiar de sección, pero no cerrar ni 
 
 ## Actualizar un solo día
 
-Al abrir un día en el calendario de Contenidos hay otro botón **Actualizar**, bajo «+ Agregar contenido en este día». Hace lo mismo, pero solo con ese día, aunque tenga más de una semana. También muestra lo que otra persona del equipo haya registrado mientras la página estaba abierta. En un día futuro solo vuelve a leer los contenidos registrados.
+Al abrir un día en el calendario de Contenidos Mario Meza hay otro botón **Actualizar**, bajo «+ Agregar contenido en este día». Hace lo mismo, pero solo con ese día, aunque tenga más de una semana. También muestra lo que otra persona del equipo haya registrado mientras la página estaba abierta. En un día futuro solo vuelve a leer los contenidos registrados.
 
 La respuesta de las redes se guarda 10 minutos. Si acabas de publicar algo y ya habías actualizado ese día, espera ese tiempo antes de presionarlo otra vez.
 
