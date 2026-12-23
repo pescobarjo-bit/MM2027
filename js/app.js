@@ -68,6 +68,7 @@ const state = {
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
   inicioPeriodo: 'semana', // filtro de tiempo del Dashboard (ver PERIODOS_DASH)
+  metricasPeriodo: 'semana', // filtro de tiempo de Métricas (ver PERIODOS_MET)
   efeMes: new Date().getMonth() + 1,
   turnos: new Map(),
   turnosNombre: new Map(), // nombre libre de los turnos 'otro' (personas fuera de la lista)
@@ -276,6 +277,7 @@ function renderShell() {
     ['efemerides', 'Efemérides'],
     ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
     ['redes', 'Redes'],
+    ['metricas', 'Métricas'],
   ];
   if (esAdmin()) links.push(['usuarios', 'Usuarios y permisos']);
   const demo = state.db.modo === 'demo';
@@ -346,7 +348,7 @@ async function router() {
     inicio: vistaInicio, calendario: vistaCalendario,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
-    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, repositorio: vistaRepositorio,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas, repositorio: vistaRepositorio,
   };
   const fn = vistas[ruta] || vistaInicio;
   $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === (ruta === 'historico' ? 'actividades' : ruta)));
@@ -451,7 +453,7 @@ function avisosDia(d) {
 function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
 
 // ---------------------------------------------------------------------
-// DASHBOARD (ruta #/inicio): agenda de la semana, seguidores y métricas
+// DASHBOARD (ruta #/inicio): agenda de la semana, totales y métricas de redes
 // ---------------------------------------------------------------------
 // ---------------------------------------------------------------------
 // MÉTRICAS de redes (Facebook e Instagram, vía Windsor.ai)
@@ -612,17 +614,27 @@ async function vistaInicio(v) {
       <h2>Agenda de la semana <small>${semana.sub}</small></h2>
       ${agendaSemana(acts, semana.ini)}
     </section>
-    <div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS_DASH).map(([k, t]) =>
-      `<button class="tab" data-periodo="${k}">${t}</button>`).join('')}</div>
-    <div id="dash-periodo"></div>
+    ${periodosHTML(PERIODOS_DASH)}
   </div>`;
 
   $$('.ag-mas', v).forEach((b) => b.addEventListener('click', () => {
     $$('[hidden]', b.parentElement).forEach((x) => { x.hidden = false; });
     b.remove();
   }));
+  conPeriodos(v, 'inicioPeriodo', pintarPeriodo);
+  // Instagram solo entrega el total de hoy: se pide aquí, sin mostrarlo, para que
+  // el historial de la pestaña Métricas se guarde también los días en que nadie la abre.
+  state.db.seguidores({ desde: rango.desde, hasta: iso(hoy()) }).catch(() => {});
+}
+
+// Botones de período y el contenedor que cambia con ellos. "clave": dónde se recuerda el elegido en state.
+const periodosHTML = (periodos) => `
+    <div class="tabs" role="group" aria-label="Período">${Object.entries(periodos).map(([k, t]) =>
+      `<button class="tab" data-periodo="${k}">${t}</button>`).join('')}</div>
+    <div id="dash-periodo"></div>`;
+function conPeriodos(v, clave, pintar) {
   const elegir = (tipo) => {
-    state.inicioPeriodo = tipo;
+    state[clave] = tipo;
     $$('[data-periodo]', v).forEach((b) => {
       b.classList.toggle('activo', b.dataset.periodo === tipo);
       b.setAttribute('aria-pressed', String(b.dataset.periodo === tipo));
@@ -630,13 +642,13 @@ async function vistaInicio(v) {
     // Un contenedor nuevo por consulta: si se cambia de período, la respuesta anterior se descarta.
     const cont = document.createElement('div');
     $('#dash-periodo', v).replaceChildren(cont);
-    return pintarPeriodo(cont, periodoDash(tipo));
+    return pintar(cont, periodoDash(tipo));
   };
   $$('[data-periodo]', v).forEach((b) => b.addEventListener('click', () => elegir(b.dataset.periodo)));
-  elegir(state.inicioPeriodo);
+  elegir(state[clave]);
 }
 
-// Todo lo que depende del filtro de tiempo: totales, métricas de redes y seguidores, en ese orden.
+// Todo lo que depende del filtro de tiempo del Dashboard: totales y métricas de redes, en ese orden.
 async function pintarPeriodo(cont, p) {
   const futuro = p.ini > hoy();
   cont.innerHTML = `
@@ -646,12 +658,8 @@ async function pintarPeriodo(cont, p) {
   <section class="panel metricas" id="metricas">
     <h2>Redes sociales <small>${p.sub}</small></h2>
     <div class="cargando">Cargando métricas de Facebook e Instagram… La primera consulta puede tardar hasta un par de minutos.</div>
-  </section>
-  <section class="panel metricas" id="seguidores"></section>`}`;
-  if (!futuro) {
-    pintarSeguidores($('#seguidores', cont), p);
-    pintarMetricas($('#metricas', cont), p);
-  }
+  </section>`}`;
+  if (!futuro) pintarMetricas($('#metricas', cont), p);
   try {
     const acts = await state.db.listarActividades({ desde: iso(p.ini), hasta: iso(p.fin) });
     if (!cont.isConnected) return;
@@ -665,8 +673,20 @@ async function pintarPeriodo(cont, p) {
 }
 
 // ---------------------------------------------------------------------
-// SEGUIDORES por día (un gráfico por red)
+// MÉTRICAS (ruta #/metricas): seguidores por día, un gráfico por red
 // ---------------------------------------------------------------------
+// Sin "Próximo mes": los seguidores solo existen hasta hoy.
+const PERIODOS_MET = Object.fromEntries(Object.entries(PERIODOS_DASH).filter(([k]) => k !== 'mes_proximo'));
+function vistaMetricas(v) {
+  v.innerHTML = `
+  <header class="vista-cab"><div><h1>Métricas</h1><p class="sub">Seguidores de las redes del Alcalde</p></div></header>
+  ${periodosHTML(PERIODOS_MET)}`;
+  conPeriodos(v, 'metricasPeriodo', (cont, p) => {
+    cont.innerHTML = '<section class="panel metricas" id="seguidores"></section>';
+    pintarSeguidores($('#seguidores', cont), p);
+  });
+}
+
 async function pintarSeguidores(cont, p, refrescar = false) {
   const titulo = `<h2>Seguidores por día <small>${p.sub}</small></h2>`;
   cont.innerHTML = `${titulo}<div class="cargando">Cargando seguidores de Facebook e Instagram…</div>`;
