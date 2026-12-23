@@ -401,6 +401,18 @@ nav a.activo { background: var(--azul-osc); }
 .leyenda-marcas { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .leyenda-marcas .tm-fl { display: inline-flex; margin-left: 12px; }
 .fl-panel { margin-bottom: 16px; }
+.sem-panel { margin-bottom: 16px; }
+.sem-panel h2 { margin-bottom: 12px; }
+.sem-panel h2 small { margin-left: 8px; font-weight: 400; }
+.sem-turno { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }
+.sem-turno > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sem-nombre {
+  width: 100%; border-radius: 4px; padding: 8px; font-size: 14px; font-weight: 500; line-height: 1.35;
+  background: var(--t-fondo); color: var(--t-texto); border-left: 4px solid var(--t-borde);
+}
+@media (max-width: 1100px) {
+  .sem-turno { margin-top: 0; }
+}
 .fl-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
 .fl-form label { display: flex; flex-direction: column; font-size: 13px; font-weight: 500; color: var(--texto-2); gap: 4px; }
 .fl-form select, .fl-form input { font-size: 14px; font-weight: 400; color: var(--texto); height: 36px; padding: 4px 8px; }

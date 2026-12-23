@@ -906,9 +906,34 @@ async function vistaCalendario(v) {
 // ---------------------------------------------------------------------
 // TURNOS: calendario anual de acompañamiento al Alcalde
 // ---------------------------------------------------------------------
+// Turnos de la semana en curso, de lunes a domingo. Solo lectura: se cambian en el calendario.
+function semanaTurnos(ini) {
+  const hISO = iso(hoy());
+  return `<div class="agenda">${DIAS.map((nombre, i) => {
+    const d = iso(sumar(ini, i));
+    const t = turnoDe(d);
+    return `
+    <section class="ag-dia ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+      <header><h3>${nombre} ${parse(d).getDate()}</h3>${d === hISO ? '<span class="badge-hoy">Hoy</span>' : ''}</header>
+      <div class="sem-turno">
+        ${t ? `<div class="sem-nombre turno-${t.color}">${esc(t.nombre)}</div>` : '<div class="dia-vacio">Sin turno</div>'}
+        ${feriadoTag(feriadoDe(d))}${flTags(enFeriadoLegal(d))}
+      </div>
+    </section>`;
+  }).join('')}</div>`;
+}
+
 async function vistaTurnos(v) {
   const anio = state.turnoAnio;
-  await Promise.all([cargarTurnos(`${anio}-01-01`, `${anio}-12-31`), cargarFeriadosLegales(`${anio}-01-01`, `${anio}-12-31`)]);
+  // La semana en curso puede quedar fuera del año que se muestra o cruzar el cambio de año.
+  const lun = lunes(hoy());
+  const semana = { desde: iso(lun), hasta: iso(sumar(lun, 6)) };
+  const [ini, fin] = [`${anio}-01-01`, `${anio}-12-31`];
+  await Promise.all([
+    cargarTurnos(ini, fin), cargarTurnos(semana.desde, semana.hasta),
+    cargarFeriadosLegales(semana.desde < ini ? semana.desde : ini, semana.hasta > fin ? semana.hasta : fin),
+  ]);
+  const flAnio = state.feriadosLegales.filter((p) => p.hasta >= ini && p.desde <= fin);
   const admin = esAdmin();
   const hISO = iso(hoy());
   const contar = () => {
@@ -974,13 +999,17 @@ async function vistaTurnos(v) {
       <label>Hasta<input type="date" name="hasta" required></label>
       <button class="btn" type="submit">+ Agregar</button>
     </form>` : ''}
-    ${state.feriadosLegales.length ? `<ul class="fl-lista">${state.feriadosLegales.map((p) => {
+    ${flAnio.length ? `<ul class="fl-lista">${flAnio.map((p) => {
       const t = TURNOS[p.funcionario];
       return `<li><span class="fl-tag turno-${t?.color}">${esc(t?.nombre || p.funcionario)}</span>
         ${fechaLarga(p.desde)} al ${fechaLarga(p.hasta).toLowerCase()} <small>(${diasEntre(p.desde, p.hasta)} días)</small>
         ${admin ? `<button class="btn-link peligro" data-fl-borrar="${p.id}">Eliminar</button>` : ''}</li>`;
     }).join('')}</ul>` : vacio('No hay feriados legales registrados este año')}
   </section>` : ''}
+  <section class="panel sem-panel">
+    <h2>Turnos de esta semana <small class="item-sub">${fechaRango(semana)}</small></h2>
+    <div id="sem-turnos">${semanaTurnos(lun)}</div>
+  </section>
   <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
 
   $('.tm-anio').addEventListener('change', (e) => {
@@ -993,6 +1022,7 @@ async function vistaTurnos(v) {
       celda.title = t ? t.nombre : 'Sin turno';
       celda.querySelector('.tm-nombre').textContent = t ? t.corto : '';
       $('.turno-leyenda').innerHTML = leyenda(contar());
+      $('#sem-turnos').innerHTML = semanaTurnos(lun);
     });
   });
   $('#fl-form')?.addEventListener('submit', async (e) => {

@@ -61,6 +61,7 @@ No hay `package.json`, build ni dependencias: JavaScript puro (ES modules) servi
 - Gráficos: SVG propio, sin librerías (`graficoSeguidores`). Un gráfico por red, línea azul, globo al pasar el cursor y tabla con los mismos datos. Lo estimado va punteado y con ≈.
 - El responsable de una actividad es un departamento o «Externo», nunca un funcionario de comunicaciones (`responsableDe`).
 - Íconos: de línea, con `icono('nombre')` de `app.js`. No usar emojis. Los contenidos llevan el ícono `contenido`; las actividades no llevan ícono.
+- Turnos (ruta `#/turnos`): entre los feriados legales y el calendario anual va la semana en curso, de lunes a domingo (`semanaTurnos`), solo de lectura. Es siempre la semana de hoy, aunque se mire otro año, y se actualiza al cambiar un turno en el calendario.
 - Subir material: el botón está en la ficha al crear y al editar (`abrirActividad`), para Editor y Administrador. El material necesita una ficha guardada (`actividad_id`), así que al presionarlo se crea la ficha nueva, o se guardan los cambios pendientes, y luego se abre `abrirSubida`.
 - Permisos en la interfaz con `puedeEditar()` / `esAdmin()`, pero la regla real siempre está en RLS.
 - Permisos acordados con Pablo (`supabase/permisos_por_rol.sql`): el Lector no ve el Repositorio, su material ni los feriados legales, y no exporta a CSV. El Editor crea, edita y elimina contenidos; las actividades solo las ve, pero puede subirles material. Las actividades, las efemérides, los turnos, los feriados legales y los usuarios los gestiona solo el Administrador.
