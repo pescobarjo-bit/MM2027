@@ -906,7 +906,7 @@ async function vistaCalendario(v) {
 // ---------------------------------------------------------------------
 // TURNOS: calendario anual de acompañamiento al Alcalde
 // ---------------------------------------------------------------------
-// Turnos de la semana en curso, de lunes a domingo. Solo lectura: se cambian en el calendario.
+// Turnos de una semana, de lunes a domingo (ini = lunes). Solo lectura: se cambian en el calendario.
 function semanaTurnos(ini) {
   const hISO = iso(hoy());
   return `<div class="agenda">${DIAS.map((nombre, i) => {
@@ -925,13 +925,21 @@ function semanaTurnos(ini) {
 
 async function vistaTurnos(v) {
   const anio = state.turnoAnio;
-  // La semana en curso puede quedar fuera del año que se muestra o cruzar el cambio de año.
-  const lun = lunes(hoy());
-  const semana = { desde: iso(lun), hasta: iso(sumar(lun, 6)) };
+  // La semana parte en la actual y se mueve con las flechas, sin depender del año que se muestra.
+  const lunHoy = lunes(hoy());
+  let lun = lunHoy;
+  const rangoSemana = (l) => ({ desde: iso(l), hasta: iso(sumar(l, 6)) });
+  const leerLimites = () => state.db.limitesTurnos().catch(() => ({ primero: null, ultimo: null }));
+  let limites = await leerLimites();
+  const semana = rangoSemana(lun);
   const [ini, fin] = [`${anio}-01-01`, `${anio}-12-31`];
   await Promise.all([
     cargarTurnos(ini, fin), cargarTurnos(semana.desde, semana.hasta),
-    cargarFeriadosLegales(semana.desde < ini ? semana.desde : ini, semana.hasta > fin ? semana.hasta : fin),
+    // Incluye todas las semanas a las que se puede llegar con las flechas.
+    cargarFeriadosLegales(
+      [ini, semana.desde, limites.primero && iso(lunes(parse(limites.primero)))].filter(Boolean).sort()[0],
+      [fin, semana.hasta, limites.ultimo && iso(sumar(lunes(parse(limites.ultimo)), 6))].filter(Boolean).sort().at(-1),
+    ),
   ]);
   const flAnio = state.feriadosLegales.filter((p) => p.hasta >= ini && p.desde <= fin);
   const admin = esAdmin();
@@ -1007,22 +1015,55 @@ async function vistaTurnos(v) {
     }).join('')}</ul>` : vacio('No hay feriados legales registrados este año')}
   </section>` : ''}
   <section class="panel sem-panel">
-    <h2>Turnos de esta semana <small class="item-sub">${fechaRango(semana)}</small></h2>
-    <div id="sem-turnos">${semanaTurnos(lun)}</div>
+    <header class="sem-cab">
+      <h2 aria-live="polite"><span id="sem-titulo"></span> <small class="item-sub" id="sem-rango"></small></h2>
+      <div class="sem-nav">
+        <button class="btn btn-sec" id="sem-hoy">Hoy</button>
+        <button class="btn btn-sec" id="sem-ant" aria-label="Semana anterior">‹</button>
+        <button class="btn btn-sec" id="sem-sig" aria-label="Semana siguiente">›</button>
+      </div>
+    </header>
+    <div id="sem-turnos"></div>
   </section>
   <div class="tm-anio">${[...Array(12)].map((_, m) => mesHTML(m)).join('')}</div>`;
+
+  // Los topes son las semanas del primer y del último turno registrado.
+  const hayAnterior = () => Boolean(limites.primero) && iso(lun) > iso(lunes(parse(limites.primero)));
+  const haySiguiente = () => Boolean(limites.ultimo) && iso(lun) < iso(lunes(parse(limites.ultimo)));
+  const pintarSemana = () => {
+    const actual = iso(lun) === iso(lunHoy);
+    $('#sem-titulo').textContent = actual ? 'Turnos de esta semana' : 'Turnos de la semana';
+    $('#sem-rango').textContent = fechaRango(rangoSemana(lun));
+    $('#sem-turnos').innerHTML = semanaTurnos(lun);
+    $('#sem-hoy').hidden = actual;
+    $('#sem-ant').disabled = !hayAnterior();
+    $('#sem-sig').disabled = !haySiguiente();
+  };
+  const irASemana = async (destino) => {
+    lun = destino;
+    const { desde, hasta } = rangoSemana(destino);
+    await cargarTurnos(desde, hasta);
+    // Si mientras tanto se cambió de semana o de pestaña, no se pinta.
+    if (lun === destino && v.contains($('#sem-turnos'))) pintarSemana();
+  };
+  $('#sem-ant').onclick = () => { if (hayAnterior()) irASemana(sumar(lun, -7)); };
+  $('#sem-sig').onclick = () => { if (haySiguiente()) irASemana(sumar(lun, 7)); };
+  $('#sem-hoy').onclick = () => irASemana(lunHoy);
+  pintarSemana();
 
   $('.tm-anio').addEventListener('change', (e) => {
     const sel = e.target.closest('[data-turno-fecha]');
     if (!sel) return;
-    cambiarTurno(sel, () => {
+    cambiarTurno(sel, async () => {
       const celda = sel.closest('.tm-celda');
       const t = turnoDe(sel.dataset.turnoFecha);
       celda.className = quitarColorTurno(celda.className) + (t ? ` turno-${t.color}` : '');
       celda.title = t ? t.nombre : 'Sin turno';
       celda.querySelector('.tm-nombre').textContent = t ? t.corto : '';
       $('.turno-leyenda').innerHTML = leyenda(contar());
-      $('#sem-turnos').innerHTML = semanaTurnos(lun);
+      pintarSemana();
+      limites = await leerLimites();
+      if (v.contains($('#sem-turnos'))) pintarSemana();
     });
   });
   $('#fl-form')?.addEventListener('submit', async (e) => {
