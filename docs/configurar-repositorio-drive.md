@@ -66,7 +66,7 @@ Repositorio MM/
 ## C. Probar
 
 1. Haz merge del PR y presiona **Ctrl + F5** en la plataforma.
-2. Abre una actividad en el **Calendario** y presiona **⬆ Subir material**.
+2. Abre una actividad en **Actividades**, presiona **Editar** y presiona **⬆ Subir material**.
 3. Elige el destino, adjunta una foto pequeña, escribe un copy y presiona **Subir a Drive**.
 4. Revisa que en tu Drive aparezca **Repositorio MM**, con la carpeta de la actividad.
 

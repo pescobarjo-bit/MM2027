@@ -59,9 +59,6 @@ const state = {
   perfil: null,
   efemerides: [],
   cache: new Map(),
-  mes: null,
-  diaSel: null,
-  filtroTipo: '',
   repo: { destino: 'redes', q: '' },
   hist: {
     actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
@@ -127,10 +124,6 @@ const cachear = (lista) => lista.forEach((a) => {
   if (a.tipo === 'actividad' && a.estado === 'planificada' && yaPaso(a.fecha, a.hora)) a.estado = 'realizada';
   state.cache.set(a.id, a);
 });
-const efemeridesDe = (fechaISO) => {
-  const d = parse(fechaISO);
-  return state.efemerides.filter((e) => e.dia === d.getDate() && e.mes === d.getMonth() + 1);
-};
 
 function toast(msg, tipo = 'ok') {
   const t = $('#toast');
@@ -271,10 +264,9 @@ const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${
 function renderShell() {
   const links = [
     ['inicio', 'Dashboard'],
-    ['calendario', 'Calendario'],
     ['turnos', 'Turnos'],
     ['actividades', 'Actividades'],
-    ['contenidos', 'Contenidos'],
+    ['contenidos', 'Contenidos Mario Meza'],
     ['municipales', 'Contenidos Municipales'],
     ['efemerides', 'Efemérides'],
     ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
@@ -345,11 +337,11 @@ async function router() {
   // "sub": lo que sigue a la sección, como la unidad en #/municipales/seguridad.
   let [ruta, sub] = location.hash.replace(/^#\/?/, '').split('/');
   ruta ||= 'inicio';
-  if (ruta === 'dashboard') ruta = 'inicio';
+  if (ruta === 'dashboard' || ruta === 'calendario') ruta = 'inicio'; // enlaces antiguos
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   if (ruta === 'repositorio' && !veRepositorio()) ruta = 'inicio';
   const vistas = {
-    inicio: vistaInicio, calendario: vistaCalendario,
+    inicio: vistaInicio,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
     efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas, repositorio: vistaRepositorio,
@@ -368,25 +360,6 @@ async function router() {
 // ---------------------------------------------------------------------
 // Componentes
 // ---------------------------------------------------------------------
-function tarjeta(a) {
-  return `
-  <article class="item tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" tabindex="0">
-    <div class="item-meta">
-      <span class="tag tag-${a.tipo}">${a.tipo === 'contenido' ? icono('contenido') : ''}${TIPOS[a.tipo]}</span>
-      ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}
-      ${canalesDe(a).map((c) => `<span class="tag tag-canal">${esc(c)}</span>`).join('')}
-      ${a.tipo === 'actividad' && responsableDe(a) ? `<span class="tag">${esc(responsableDe(a))}</span>` : ''}
-      ${estadoTag(a)}
-    </div>
-    <h4>${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${esc(a.titulo)}</h4>
-    ${a.lugar ? `<div class="item-sub">${esc(a.lugar)}</div>` : ''}
-  </article>`;
-}
-
-function chip(a) {
-  return `<button class="chip tipo-${a.tipo} estado-${a.estado}" data-act="${a.id}" title="${TIPOS[a.tipo]}: ${esc(a.titulo)}">${a.tipo === 'contenido' ? `${icono('contenido')} ` : ''}${a.hora ? `<b>${hora(a.hora)}</b> ` : ''}${esc(a.titulo)}</button>`;
-}
-
 function efeTag(e) {
   return `<button class="efe-tag ambito-${e.ambito}" data-efe="${e.id}" title="${esc(e.descripcion || '')}">${esc(e.titulo)}</button>`;
 }
@@ -396,10 +369,10 @@ function turnoTag(t) {
 }
 
 // Selector de turno (solo admin). Guarda al cambiar.
-function selectorTurno(fecha, clase = '') {
+function selectorTurno(fecha) {
   const actual = state.turnos.get(fecha) || '';
   const t = turnoDe(fecha);
-  return `<select class="turno-select ${clase} ${t ? `turno-${t.color}` : ''}" data-turno-fecha="${fecha}" aria-label="Turno del ${fecha}">
+  return `<select class="turno-select ${t ? `turno-${t.color}` : ''}" data-turno-fecha="${fecha}" aria-label="Turno del ${fecha}">
     <option value="">—</option>${actual === 'otro' ? `<option value="otro" selected>${esc(t.nombre)}</option>` : ''}${CONFIG.TURNOS.map((t) => `<option value="${t.id}" ${t.id === actual ? 'selected' : ''}>${esc(t.corto)}</option>`).join('')}
   </select>`;
 }
@@ -444,15 +417,6 @@ const feriadoCab = (f) => (f ? `<span class="cal-feriado" title="${esc(feriadoTi
 
 function flTags(lista) {
   return lista.map((t) => `<span class="fl-tag turno-${t.color}" title="Feriado legal: ${esc(t.nombre)}">FL ${esc(t.corto)}</span>`).join('');
-}
-
-// Bloque del día: feriado nacional + feriados legales (Calendario).
-function avisosDia(d) {
-  const f = feriadoDe(d);
-  const fl = enFeriadoLegal(d);
-  return `
-    ${f ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(f))}</b></div>` : ''}
-    ${fl.length ? `<div class="aviso-fl">Feriado legal: ${fl.map((t) => `<span class="fl-tag turno-${t.color}">${esc(t.nombre)}</span>`).join(' ')}</div>` : ''}`;
 }
 
 function vacio(msg) { return `<div class="vacio">${esc(msg)}</div>`; }
@@ -831,114 +795,6 @@ function graficoSeguidores(cont, red, puntos, p) {
 }
 
 // ---------------------------------------------------------------------
-// CALENDARIO mensual
-// ---------------------------------------------------------------------
-async function vistaCalendario(v) {
-  const h = hoy();
-  if (!state.mes) state.mes = new Date(h.getFullYear(), h.getMonth(), 1);
-  const m = state.mes;
-  const ini = lunes(m);
-  const fin = sumar(lunes(new Date(m.getFullYear(), m.getMonth() + 1, 0)), 6);
-  const todas = await state.db.listarActividades({ desde: iso(ini), hasta: iso(fin) });
-  cachear(todas);
-  await Promise.all([cargarTurnos(iso(ini), iso(fin)), cargarFeriadosLegales(iso(ini), iso(fin))]);
-  const acts = state.filtroTipo ? todas.filter((a) => a.tipo === state.filtroTipo) : todas;
-
-  const celdas = [];
-  for (let d = new Date(ini); iso(d) <= iso(fin); d = sumar(d, 1)) celdas.push(iso(d));
-  const hISO = iso(h);
-  const enMes = (d) => parse(d).getMonth() === m.getMonth();
-  if (!state.diaSel || !celdas.includes(state.diaSel)) {
-    state.diaSel = enMes(hISO) ? hISO : iso(m);
-  }
-  const delMes = acts.filter((a) => enMes(a.fecha));
-
-  v.innerHTML = `
-  <header class="vista-cab">
-    <div class="cal-nav">
-      <button class="btn btn-sec" id="mes-ant" aria-label="Mes anterior">‹</button>
-      <h1>${cap(MESES[m.getMonth()])} ${m.getFullYear()}</h1>
-      <button class="btn btn-sec" id="mes-sig" aria-label="Mes siguiente">›</button>
-      <button class="btn btn-sec" id="mes-hoy">Hoy</button>
-    </div>
-    <div class="cab-acciones">
-      <select id="filtro-tipo" aria-label="Filtrar por tipo">
-        <option value="">Todo</option>${opciones(TIPOS, state.filtroTipo)}
-      </select>
-      ${puedeEditar() ? `<button class="btn" data-nuevo="${state.diaSel}">${esAdmin() ? '+ Nueva' : '+ Nuevo contenido'}</button>` : ''}
-    </div>
-  </header>
-  <p class="sub">${delMes.filter((a) => a.tipo === 'actividad').length} actividades · ${delMes.filter((a) => a.tipo === 'contenido').length} contenidos ${icono('contenido')} en el mes
-    <span class="turno-leyenda-mini">Turnos: ${CONFIG.TURNOS.map((t) => `<span class="turno-tag turno-${t.color}">${esc(t.corto)}</span>`).join(' ')}</span></p>
-
-  <div class="cal-layout">
-    <div class="cal">
-      ${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}
-      ${celdas.map((d) => {
-        const delDia = acts.filter((a) => a.fecha === d);
-        // Si la efeméride se llama igual que el feriado, basta con la franja del feriado.
-        const efes = efemeridesDe(d).filter((e) => e.titulo.trim().toLowerCase() !== feriadoDe(d)?.nombre.trim().toLowerCase());
-        return `
-        <div class="cal-celda ${feriadoDe(d) ? 'es-feriado' : ''} ${enMes(d) ? '' : 'fuera'} ${d === hISO ? 'es-hoy' : ''} ${d === state.diaSel ? 'sel' : ''}" data-dia="${d}">
-          <div class="cal-cab"><div class="cal-num">${parse(d).getDate()}</div>${feriadoCab(feriadoDe(d))}</div>
-          ${turnoDe(d) ? `<div class="cal-turno turno-${turnoDe(d).color}" title="Turno: ${esc(turnoDe(d).nombre)}">${esc(turnoDe(d).corto)}</div>` : ''}
-          ${efes.length ? `<div class="cal-efe" title="${esc(efes.map((e) => e.titulo).join(' · '))}">${esc(efes[0].titulo)}${efes.length > 1 ? ` +${efes.length - 1}` : ''}</div>` : ''}
-          <div class="cal-chips">${delDia.slice(0, 3).map(chip).join('')}${delDia.length > 3 ? `<span class="mas">+${delDia.length - 3} más</span>` : ''}</div>
-          <div class="cal-puntos">${turnoDe(d) ? `<i class="punto turno-${turnoDe(d).color}"></i>` : ''}${efes.length ? '<i class="punto efe"></i>' : ''}${delDia.map((a) => `<i class="punto tipo-${a.tipo}"></i>`).join('')}</div>
-        </div>`;
-      }).join('')}
-    </div>
-    <aside class="panel cal-detalle" id="cal-detalle"></aside>
-  </div>`;
-
-  const renderDetalle = () => {
-    const d = state.diaSel;
-    const delDia = acts.filter((a) => a.fecha === d);
-    const efes = efemeridesDe(d);
-    const t = turnoDe(d);
-    $('#cal-detalle').innerHTML = `
-      <h2>${fechaLarga(d)}</h2>
-      ${avisosDia(d)}
-      <div class="turno-dia ${t ? `turno-${t.color}` : 'sin-turno'}">
-        <span class="turno-dia-et">Turno en terreno</span>
-        ${esAdmin() ? selectorTurno(d, 'turno-select-grande') : `<b>${t ? esc(t.nombre) : 'Sin turno asignado'}</b>`}
-      </div>
-      ${efes.map((e) => `
-        <div class="efe-item" data-efe="${e.id}">
-          <div><span class="tag">Efeméride</span><div class="efe-titulo">${esc(e.titulo)}</div>
-          ${e.descripcion ? `<div class="item-sub">${esc(e.descripcion)}</div>` : ''}
-          ${e.idea_contenido ? `<div class="idea">Idea: ${esc(e.idea_contenido)}</div>` : ''}</div>
-        </div>`).join('')}
-      ${delDia.length ? delDia.map(tarjeta).join('') : vacio('Sin actividades este día')}
-      ${puedeEditar() ? `<button class="btn btn-bloque" data-nuevo="${d}">+ Agregar ${esAdmin() ? '' : 'contenido '}en este día</button>` : ''}`;
-  };
-  renderDetalle();
-
-  $('#cal-detalle').addEventListener('change', (e) => {
-    const sel = e.target.closest('[data-turno-fecha]');
-    if (sel) cambiarTurno(sel, () => router());
-  });
-
-  $('.cal').addEventListener('click', (e) => {
-    if (e.target.closest('[data-act]')) return;
-    const celda = e.target.closest('[data-dia]');
-    if (!celda) return;
-    state.diaSel = celda.dataset.dia;
-    $$('.cal-celda.sel').forEach((c) => c.classList.remove('sel'));
-    celda.classList.add('sel');
-    const btnNueva = $('.cab-acciones [data-nuevo]');
-    if (btnNueva) btnNueva.dataset.nuevo = state.diaSel;
-    renderDetalle();
-    if (window.innerWidth < 900) $('#cal-detalle').scrollIntoView({ behavior: 'smooth' });
-  });
-  const mover = (n) => { state.mes = new Date(m.getFullYear(), m.getMonth() + n, 1); state.diaSel = null; router(); };
-  $('#mes-ant').onclick = () => mover(-1);
-  $('#mes-sig').onclick = () => mover(1);
-  $('#mes-hoy').onclick = () => { state.mes = null; state.diaSel = null; router(); };
-  $('#filtro-tipo').onchange = (e) => { state.filtroTipo = e.target.value; router(); };
-}
-
-// ---------------------------------------------------------------------
 // TURNOS: calendario anual de acompañamiento al Alcalde
 // ---------------------------------------------------------------------
 // Turnos de una semana, de lunes a domingo (ini = lunes). Solo lectura: se cambian en el calendario.
@@ -1127,7 +983,7 @@ async function vistaTurnos(v) {
 // ---------------------------------------------------------------------
 // ACTIVIDADES y CONTENIDOS por mes. Los contenidos llevan el logo de cada red; las actividades, su estado
 // ---------------------------------------------------------------------
-const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista' };
+const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista', destacados: 'Destacados' }; // «Destacados» solo en los contenidos
 const CONT_MAX = 3; // fichas visibles por día antes de "Ver más"
 const nDe = (tipo, n) => `${n} ${n === 1 ? tipo : { actividad: 'actividades', contenido: 'contenidos' }[tipo]}`;
 const nombreMes = (d) => `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
@@ -1139,6 +995,38 @@ function logoRed(nombre) {
   return r
     ? `<svg class="logo-red" viewBox="0 0 24 24" role="img" aria-label="${esc(nombre)}" style="fill: ${r.color}"><path d="${r.icono}"/></svg>`
     : `<span class="logo-red-otro" role="img" aria-label="${esc(nombre)}">${icono('prensa')}</span>`;
+}
+
+// Logo y nombre de una red; con enlace, si el contenido lo tiene.
+function enlaceRed(a, red) {
+  const url = enlacesDe(a).find((e) => e.red === red)?.url;
+  return url
+    ? `<a href="${esc(url)}" target="_blank" rel="noopener" aria-label="Ver en ${esc(red)}: ${esc(a.titulo)}">${logoRed(red)} ${esc(red)}</a>`
+    : `<span class="muni-red">${logoRed(red)} ${esc(red)}</span>`;
+}
+
+// Casilla "Destacado" de un contenido. Si la base de datos aún no tiene la columna (undefined), no se muestra.
+const contCheck = (a) => (a.destacado === undefined ? '' : muniCheck(a));
+// Ficha pequeña de un contenido, igual a la de Contenidos Municipales: imagen, texto, enlaces y casilla.
+const contFicha = (a, conFecha = false) => `
+  <article class="muni-item ${a.destacado ? 'destacado' : ''}" data-cont="${a.id}">
+    <button type="button" class="muni-abrir" title="${esc(a.titulo)}">
+      <span data-mini-cont="${a.id}">${muniImagen(a)}</span>
+      ${conFecha ? `<span class="muni-fecha">${fechaCorta(a.fecha)}</span>` : ''}
+      <span class="muni-copy">${esc(a.titulo)}</span>
+    </button>
+    <div class="muni-pie">${redesDe(a).map((r) => enlaceRed(a, r)).join('')}${a.estado === 'publicada' ? '' : `<span class="muni-estado">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${estadoTag(a)}</span>`}${contCheck(a)}</div>
+  </article>`;
+
+// Contenidos destacados, agrupados por mes. "lista" viene del más reciente al más antiguo.
+function contDestacados(lista) {
+  const grupos = new Map();
+  for (const a of lista) grupos.set(a.fecha.slice(0, 7), [...(grupos.get(a.fecha.slice(0, 7)) || []), a]);
+  return `
+    <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
+    ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
+      <div class="muni-grilla">${del.map((a) => contFicha(a, true)).join('')}</div></section>`).join('')
+      || vacio('No hay contenidos destacados con estos filtros. Marca la casilla «Destacado» de un contenido para verlo aquí')}`;
 }
 
 // lista: actividades o contenidos (tipo) ya filtrados del año de "mes".
@@ -1161,12 +1049,12 @@ function calendarioMes(lista, mes, tipo) {
   const fin = sumar(lunes(new Date(anio, mes.getMonth() + 1, 0)), 6);
   const hISO = iso(hoy());
 
-  const item = (a) => `
+  const item = (a) => (esCont ? contFicha(a) : `
     <button class="cont-item tipo-${a.tipo} estado-${a.estado}" data-cont="${a.id}" title="${esc(a.titulo)}">
-      <span class="cont-meta">${esCont ? redesDe(a).map(logoRed).join('') : ''}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
+      <span class="cont-meta">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
       <span class="cont-titulo">${esc(a.titulo)}</span>
-      ${esCont && a.estado === 'publicada' ? '' : estadoTag(a)}
-    </button>`;
+      ${estadoTag(a)}
+    </button>`);
   const celda = (d) => {
     const f = iso(d);
     if (d.getMonth() !== mes.getMonth()) return '<div class="cont-dia fuera"></div>';
@@ -1233,9 +1121,11 @@ async function completarMiniaturas(mes, lista) {
         const a = state.cache.get(id);
         if (!a) continue;
         a.miniatura = archivo;
-        // Si la ficha está abierta, la imagen aparece sin tener que cerrarla.
-        const hueco = $(`[data-mini="${id}"]`);
-        if (hueco) hueco.innerHTML = miniaturaHTML(a);
+        // La imagen aparece en el calendario y, si está abierta, en la ventana del día.
+        const enCalendario = $(`[data-mini-cont="${id}"]`);
+        if (enCalendario) enCalendario.innerHTML = muniImagen(a);
+        const enVentana = $(`[data-mini="${id}"]`);
+        if (enVentana) enVentana.innerHTML = miniaturaHTML(a);
       }
     }
   } catch (e) {
@@ -1336,6 +1226,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
         ${enlacesDe(a).map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}
         ${drive(a)}
         <button type="button" class="btn-link" data-abrir-ficha="${a.id}">${puede ? 'Editar' : 'Ver ficha'}</button>
+        ${esCont ? contCheck(a) : ''}
       </div>
     </article>`;
   };
@@ -1353,6 +1244,9 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
   pintarActualizacion();
   const form = $('#modal-form');
   $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarContenidos(fecha));
+  // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
+  $$('[data-destacar]', form).forEach((x) => { x.disabled = !puede; });
+  form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
   form.addEventListener('click', (e) => {
     const t = e.target.closest('[data-texto]');
     if (t) {
@@ -1418,26 +1312,29 @@ function muniCalendario(porDia, mes) {
 }
 
 // Marca o quita "Destacado". Si no se puede guardar, la casilla vuelve a como estaba.
-async function destacarMuni(caja, porId) {
+// "item": la publicación en memoria. "guardar": método de db.js que recibe el id y el valor.
+async function destacar(caja, item, guardar) {
   const id = caja.dataset.destacar;
   const valor = caja.checked;
   const mostrar = (x) => {
-    porId.get(id).destacado = x;
+    item.destacado = x;
     $$('[data-destacar]').filter((b) => b.dataset.destacar === id).forEach((b) => {
       b.checked = x;
-      b.closest('[data-muni]').classList.toggle('destacado', x);
+      b.closest('.muni-item, .dia-cont').classList.toggle('destacado', x);
     });
   };
   caja.disabled = true;
   mostrar(valor);
   try {
-    await state.db.destacarMunicipal(id, valor);
+    await guardar(id, valor);
   } catch (e) {
     mostrar(!valor);
     toast(`No se pudo guardar. ${e.message}`, 'error');
   }
   caja.disabled = false;
 }
+const destacarMuni = (caja, porId) => destacar(caja, porId.get(caja.dataset.destacar), (id, x) => state.db.destacarMunicipal(id, x));
+const destacarContenido = (caja) => destacar(caja, state.cache.get(caja.dataset.destacar), (id, x) => state.db.destacarContenido(id, x));
 
 // Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
 function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
@@ -1652,14 +1549,15 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const hasta = esCont ? f.hasta || iso(hoy()) : f.hasta;
   // Se ve por mes en el calendario (se lee el año completo) o como lista.
   const enCal = f.vista === 'calendario';
+  const enDest = f.vista === 'destacados'; // los de todos los años
   if (enCal && !f.mes) f.mes = `${iso(hoy()).slice(0, 7)}-01`;
   const anioCal = enCal ? f.mes.slice(0, 4) : '';
-  const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
+  const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : enDest ? { orden: 'desc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
   const [todasTipos, materiales] = await Promise.all([
     state.db.listarActividades(rango),
     (esCont || enCal) && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
   ]);
-  const todas = todasTipos.filter((a) => a.tipo === tipo);
+  const todas = todasTipos.filter((a) => a.tipo === tipo && (!enDest || a.destacado));
   cachear(todas);
   const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
   // Carpetas de Drive de cada actividad o contenido (una por destino, sin repetir).
@@ -1673,7 +1571,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>${esCont ? 'Contenidos' : 'Actividades'}</h1><p class="sub">${esCont
+    <div><h1>${esCont ? 'Contenidos Mario Meza' : 'Actividades'}</h1><p class="sub">${esCont
       ? `Publicaciones de las redes del Alcalde, con sus enlaces${veRepositorio() ? ' y su material en Drive' : ''}`
       : 'Registro de actividades de la administración'}</p></div>
     <div class="cab-acciones">
@@ -1683,7 +1581,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     </div>
   </header>
   ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
-  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).map(([k, t]) =>
+  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).filter(([k]) => esCont || k !== 'destacados').map(([k, t]) =>
     `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>
   ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
@@ -1692,7 +1590,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(estadosDe(tipo), f.estado)}</select>
-    ${!enCal && (esCont || f.periodo === 'fechas') ? `
+    ${!enCal && !enDest && (esCont || f.periodo === 'fechas') ? `
     <div class="f-fechas">
       <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
       <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
@@ -1739,6 +1637,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
       if (esCont) completarMiniaturas(f.mes.slice(0, 7), todas);
       return;
     }
+    if (enDest) { $('#hist-res').innerHTML = contDestacados(res); return; }
     let mesActual = '';
     $('#hist-res').innerHTML = `
       <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
@@ -1769,8 +1668,9 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
   $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaMes; router(); }));
-  mostrarDia = enCal ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
-  if (enCal) $('#hist-res').addEventListener('click', (e) => {
+  mostrarDia = enCal || enDest ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
+  $('#hist-res').addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
+  if (enCal || enDest) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
       f.mes = ir.dataset.irMes;
@@ -1778,11 +1678,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
       pintar();
       return $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus();
     }
-    const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont;
+    if (e.target.closest('a, label')) return; // el enlace y la casilla no abren el día
+    const id = e.target.closest('[data-cont]')?.dataset.cont;
+    const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont || (id && state.cache.get(id).fecha);
     if (!dia) return;
     // El aviso de una actualización anterior no se repite al volver a abrir un día.
     if (actualizacion.dia && !actualizacion.activa) Object.assign(actualizacion, { dia: '', resultado: null, error: '' });
-    mostrarDia(dia, e.target.closest('[data-cont]')?.dataset.cont);
+    mostrarDia(dia, id);
   });
   $$('[data-periodo-act]', v).forEach((b) => b.addEventListener('click', () => { f.periodo = b.dataset.periodoAct; router(); }));
 
@@ -1875,7 +1777,7 @@ async function vistaUsuarios(v) {
   <div class="roles-info">
     <div><b>Administrador</b> Todo, incluidos usuarios, actividades, turnos, feriados legales y efemérides.</div>
     <div><b>Editor</b> Ve todo, salvo los usuarios. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides ni turnos.</div>
-    <div><b>Lector</b> Ve el Dashboard, el calendario, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el Repositorio ni los feriados legales.</div>
+    <div><b>Lector</b> Ve el Dashboard, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el Repositorio ni los feriados legales.</div>
     <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
   </div>
   <div class="tabla-wrap"><table class="tabla">

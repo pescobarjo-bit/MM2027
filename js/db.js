@@ -78,6 +78,11 @@ async function crearSupabase(cfg) {
     async eliminarActividad(id) {
       ok(await sb.from('actividades').delete().eq('id', id));
     },
+    // Marca o quita "Destacado" de un contenido (columna de supabase/destacados.sql).
+    async destacarContenido(id, destacado) {
+      const filas = ok(await sb.from('actividades').update({ destacado }).eq('id', id).select('id'));
+      if (!filas.length) throw new Error('No tienes permiso para esta acción.');
+    },
 
     async listarEfemerides() {
       return ok(await sb.from('efemerides').select('*').order('mes').order('dia'));
@@ -302,7 +307,7 @@ function crearDemo() {
 
     async listarActividades({ desde, hasta, orden = 'asc' } = {}) {
       const r = datos.actividades.filter((a) => (!desde || a.fecha >= desde) && (!hasta || a.fecha <= hasta));
-      return ordenar(r.map((a) => ({ ...a })), orden);
+      return ordenar(r.map((a) => ({ destacado: false, ...a })), orden);
     },
     async guardarActividad(a) {
       if (a.id) {
@@ -317,6 +322,7 @@ function crearDemo() {
     async eliminarActividad(id) {
       datos.actividades = datos.actividades.filter((a) => a.id !== id); guardar();
     },
+    async destacarContenido(id, destacado) { datos.actividades.find((a) => a.id === id).destacado = destacado; guardar(); },
 
     // En demo no hay función: la miniatura es una dirección de imagen o nada.
     urlMiniatura(archivo) { return archivo; },
