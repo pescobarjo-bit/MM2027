@@ -1041,14 +1041,26 @@ function unirDestacados(contenidos, municipales) {
     }))),
   ];
 }
+// Letra (blanca u oscura) con mejor contraste sobre un color, según la fórmula WCAG.
+function letraSobre(color) {
+  const luz = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const oscura = '#1A1D23';
+  const l = luz(color);
+  return 1.05 / (l + 0.05) >= (l + 0.05) / (luz(oscura) + 0.05) ? '#FFFFFF' : oscura;
+}
+const destColor = (red) => `${muniColor(red)};--dest-letra:${letraSobre(red.color)}`;
+// Dos partes: el nombre de la red sobre blanco y el contenido sobre el color de la red.
 const destFicha = (c) => `
-  <button class="cont-item dest-item" data-cont="${esc(c.id)}" style="${muniColor(c.red)}" title="${esc(`Destacado de ${c.red.nombre}: ${c.titulo}`)}">
+  <button class="cont-item dest-item" data-cont="${esc(c.id)}" style="${destColor(c.red)}" title="${esc(`Destacado de ${c.red.nombre}: ${c.titulo}`)}">
     <span class="dest-red">${esc(c.red.nombre)}</span>
-    <span class="cont-titulo">${esc(c.titulo)}</span>
+    <span class="dest-cuerpo"><span class="cont-titulo">${esc(c.titulo)}</span></span>
   </button>`;
 // Destacados de un día, en la ventana de Actividades.
 const destDia = (c, elegido) => `
-  <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${muniColor(c.red)}">
+  <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${destColor(c.red)}">
     <div class="dia-cuerpo">
       <div class="dia-info">
         <div class="item-meta"><span class="tag dest-tag">${esc(c.red.nombre)}</span>${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
