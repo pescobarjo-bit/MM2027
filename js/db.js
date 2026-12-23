@@ -167,6 +167,41 @@ async function crearSupabase(cfg) {
       }
       return data;
     },
+    // Contenidos municipales: publicaciones de Facebook de una unidad (CONFIG.MUNICIPALES), de la más antigua a la más nueva.
+    async listarMunicipales({ unidad, desde, hasta, destacados = false, soloFechas = false }) {
+      const PAGINA = 1000;
+      const filas = [];
+      for (;;) {
+        let q = sb.from('contenidos_municipales')
+          .select(soloFechas ? 'fecha' : 'id, unidad, fecha, hora, copy, enlace, miniatura, destacado').eq('unidad', unidad);
+        if (desde) q = q.gte('fecha', desde);
+        if (hasta) q = q.lte('fecha', hasta);
+        if (destacados) q = q.eq('destacado', true);
+        const pagina = ok(await q.order('fecha').order('hora').order('id').range(filas.length, filas.length + PAGINA - 1));
+        filas.push(...pagina);
+        if (pagina.length < PAGINA) return filas;
+      }
+    },
+    async destacarMunicipal(id, destacado) {
+      const filas = ok(await sb.from('contenidos_municipales').update({ destacado }).eq('id', id).select('id'));
+      if (!filas.length) throw new Error('No tienes permiso para esta acción.');
+    },
+    // Trae de Facebook lo publicado por una unidad en un período (máximo 100 días): { nuevos, revisados }.
+    actualizarMunicipales({ unidad, desde, hasta }) { return this.municipales({ accion: 'registrar', unidad, desde, hasta }); },
+    // Copia las imágenes que falten: { miniaturas, fallidos, pendientes }.
+    miniaturasMunicipales({ unidad, desde, hasta, omitir = [] }) { return this.municipales({ accion: 'miniaturas', unidad, desde, hasta, omitir }); },
+    async municipales(body) {
+      const { data, error } = await sb.functions.invoke('municipales', { body });
+      if (error) {
+        let msg = error.message;
+        try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+        if (/Failed to send|NetworkError|Load failed/i.test(msg)) {
+          msg = 'Revisa que la función "municipales" esté publicada en Supabase.';
+        }
+        throw new Error(msg);
+      }
+      return data;
+    },
     // Seguidores por día de Facebook e Instagram: { facebook: [{ fecha, total, estimado }], instagram: [...] }.
     seguidores(rango) { return this.metricas({ ...rango, accion: 'seguidores' }); },
     // Métricas de Facebook e Instagram (función "metricas", lee Windsor.ai).
@@ -238,6 +273,8 @@ function crearDemo() {
     guardar();
   }
 
+  if (!datos.municipales) { datos.municipales = municipalesEjemplo(); guardar(); }
+
   const ordenar = (lista, orden) => lista.sort((a, b) => {
     const c = a.fecha.localeCompare(b.fecha) || (a.hora || '').localeCompare(b.hora || '');
     return orden === 'asc' ? c : -c;
@@ -285,6 +322,16 @@ function crearDemo() {
     urlMiniatura(archivo) { return archivo; },
     async buscarMiniaturas() { return { miniaturas: {}, fallidos: [], pendientes: 0, errores: [] }; },
     async actualizarContenidos() { return { nuevos: 0, completados: 0, dudosos: [] }; },
+
+    async listarMunicipales({ unidad, desde, hasta, destacados = false, soloFechas = false }) {
+      return datos.municipales
+        .filter((c) => c.unidad === unidad && (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta) && (!destacados || c.destacado))
+        .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))
+        .map((c) => (soloFechas ? { fecha: c.fecha } : { ...c }));
+    },
+    async destacarMunicipal(id, destacado) { datos.municipales.find((c) => c.id === id).destacado = destacado; guardar(); },
+    async actualizarMunicipales() { return { nuevos: 0, revisados: 0 }; },
+    async miniaturasMunicipales() { return { miniaturas: {}, fallidos: [], pendientes: 0 }; },
 
     async listarEfemerides() {
       return [...datos.efemerides].sort((a, b) => a.mes - b.mes || a.dia - b.dia);
@@ -441,6 +488,36 @@ function turnosEjemplo() {
     turnos[f] = ids[Math.floor(i / 7) % 3];
   }
   return turnos;
+}
+
+// Publicaciones de ejemplo de las unidades municipales: la primera publica más que las otras.
+function municipalesEjemplo() {
+  const textos = [
+    'Operativo veterinario en terreno\n\nEsta semana estaremos en distintas juntas de vecinos con vacunación y desparasitación gratuita para perros y gatos.\n\nLunes: Los Robles\nMartes: Carlos Camus 2\nMiércoles: Nemesio Antúnez\n\nRecuerda llevar a tu mascota con correa o en un transportador.',
+    'Pago de patentes comerciales: el plazo vence el 31 de enero.',
+    'Cine en verano llega a Villa Parque del Sol. Trae tu manta y disfruta en familia desde las 20:30 horas.',
+    'Inscripciones abiertas para los talleres deportivos de la temporada.',
+    '',
+    'Conoce los nuevos recorridos de recolección de residuos en la precordillera.',
+  ];
+  const colores = ['0069B3', '187A4F', 'FF6A4D', '565D69'];
+  const unidades = ['municipalidad', 'seguridad', 'deportes', 'dideco', 'cultura', 'salud', 'turismo', 'medioambiente', 'biblioteca'];
+  const lista = [];
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  for (let n = 0; n < 420; n++, d.setDate(d.getDate() - 1)) {
+    const fecha = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    unidades.forEach((unidad, u) => {
+      const cuantas = u ? Number((n + u) % 4 === 0) : [1, 2, 0, 6, 1, 3, 0][n % 7];
+      for (let i = 0; i < cuantas; i++) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#${colores[(n + i) % 4]}"/></svg>`;
+        lista.push({
+          id: `demo_${unidad}_${n}_${i}`, unidad, fecha, hora: `${String(9 + i).padStart(2, '0')}:30`, copy: textos[(n + i + u) % textos.length],
+          enlace: 'https://www.facebook.com/', miniatura: (n + i) % 9 === 4 ? '' : `data:image/svg+xml,${encodeURIComponent(svg)}`, destacado: n % 25 === 3 && i === 0,
+        });
+      }
+    });
+  }
+  return lista;
 }
 
 function actividadesEjemplo(uid) {

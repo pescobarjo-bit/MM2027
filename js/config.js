@@ -26,6 +26,22 @@ export const CONFIG = {
     'Seguridad Pública', 'Cultura', 'Veterinaria', 'Turismo', 'Gabinete', 'Biblioteca', 'Externo',
   ],
 
+  // Subpestañas de Contenidos Municipales, en orden de importancia. "id" se guarda en la base de datos:
+  // para sumar una unidad, agrégala aquí, en supabase/contenidos_municipales.sql y en la función "municipales".
+  MUNICIPALES: [
+    { id: 'municipalidad', nombre: 'Linares Municipalidad' },
+    { id: 'seguridad',     nombre: 'Linares Seguridad' },
+    { id: 'deportes',      nombre: 'Linares Deportes' },
+    { id: 'dideco',        nombre: 'Linares Dideco' },
+    { id: 'cultura',       nombre: 'Linares Cultura' },
+    { id: 'salud',         nombre: 'Linares Salud' },
+    { id: 'turismo',       nombre: 'Linares Turismo' },
+    { id: 'medioambiente', nombre: 'Linares Medioambiente' },
+    { id: 'biblioteca',    nombre: 'Linares Biblioteca' },
+    { id: 'veterinaria',   nombre: 'Linares Veterinaria' },
+  ],
+  MUNICIPALES_DESDE: 2025, // primer año cargado
+
   // Enlaces del contenido publicado (campo de la base de datos y etiqueta).
   ENLACES: [
     { campo: 'enlace_facebook', red: 'Facebook' },
