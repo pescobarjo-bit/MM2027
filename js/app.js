@@ -1629,6 +1629,18 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
     : `<option value="">Seleccionar</option>${responsables(tipo)
     .map((r) => `<option ${r === a.responsable ? 'selected' : ''}>${esc(r)}</option>`).join('')}`);
 
+  const guardarFicha = (datos) => {
+    const d = limpiar(datos);
+    if (d.tipo === 'contenido') {
+      if (respFijo) d.responsable = respFijo;
+      d.canal = $$('#modal-form [name=canal]:checked').map((x) => x.value).join(', ') || null;
+    } else {
+      d.canal = null;
+      CONFIG.ENLACES.forEach((e) => { d[e.campo] = null; });
+    }
+    return state.db.guardarActividad({ ...(nuevo ? {} : { id: a.id }), ...d });
+  };
+
   abrirModal({
     titulo: nuevo ? (esAdmin() ? 'Nueva actividad o contenido' : 'Nuevo contenido') : (lectura ? a.titulo : 'Editar'),
     soloLectura: lectura,
@@ -1662,23 +1674,13 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
           ${lectura && a[e.campo] ? `<a class="enlace-abrir" href="${esc(a[e.campo])}" target="_blank" rel="noopener">Abrir en ${esc(e.red)}</a>` : ''}`).join('')}
         ${a.enlace ? `<p class="item-sub">Enlace anterior: <a href="${esc(a.enlace)}" target="_blank" rel="noopener">${esc(a.enlace)}</a></p>` : ''}
       </fieldset>
-      ${nuevo || !veRepositorio() ? '' : `
+      ${!veRepositorio() || (nuevo && !puedeSubir) ? '' : `
       <section class="materiales-ficha">
         <div class="materiales-cab"><b>Material en el repositorio</b>
           ${puedeSubir ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
-        <div id="act-materiales"><div class="item-sub">Cargando…</div></div>
+        <div id="act-materiales"><div class="item-sub">${nuevo ? 'Al presionar «Subir material», primero se guarda la ficha' : 'Cargando…'}</div></div>
       </section>`}`,
-    onGuardar: (datos) => {
-      const d = limpiar(datos);
-      if (d.tipo === 'contenido') {
-        if (respFijo) d.responsable = respFijo;
-        d.canal = $$('#modal-form [name=canal]:checked').map((x) => x.value).join(', ') || null;
-      } else {
-        d.canal = null;
-        CONFIG.ENLACES.forEach((e) => { d[e.campo] = null; });
-      }
-      return state.db.guardarActividad({ ...(nuevo ? {} : { id: a.id }), ...d });
-    },
+    onGuardar: guardarFicha,
     onEliminar: nuevo ? null : () => state.db.eliminarActividad(a.id),
   });
 
@@ -1705,8 +1707,28 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
     }
   }));
 
+  // El material se asocia a una ficha guardada: antes de subir se crea la nueva
+  // o se guardan los cambios pendientes de la que se está editando.
+  const valores = () => JSON.stringify([...new FormData(form)]);
+  const iniciales = valores();
+  form.querySelector('[data-subir]')?.addEventListener('click', async (e) => {
+    if (lectura || (!nuevo && valores() === iniciales)) return abrirSubida(a);
+    if (!form.reportValidity()) return;
+    const botones = [e.currentTarget, form.querySelector('[type=submit]')];
+    botones.forEach((b) => { b.disabled = true; });
+    try {
+      const guardada = await guardarFicha(Object.fromEntries(new FormData(form)));
+      toast('Guardado. Ahora puedes subir el material.');
+      router();
+      // Si cerró la ficha mientras se guardaba, no se abre la subida.
+      if (form.isConnected) abrirSubida(guardada);
+    } catch (err) {
+      toast(err.message, 'error');
+      botones.forEach((b) => { b.disabled = false; });
+    }
+  });
+
   if (!nuevo && veRepositorio()) {
-    form.querySelector('[data-subir]')?.addEventListener('click', () => abrirSubida(a));
     state.db.listarMateriales({ actividad_id: a.id }).then((lista) => {
       const cont = $('#act-materiales');
       if (!cont) return;
@@ -1897,7 +1919,7 @@ async function vistaRepositorio(v) {
     ${Object.entries(DESTINOS).map(([k, n]) => `<button class="tab ${f.destino === k ? 'activo' : ''}" data-destino="${k}">${esc(n)} <small>(${lista.filter((m) => m.destino === k).length})</small></button>`).join('')}
   </div>
   <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar actividad, copy o archivo" aria-label="Buscar" value="${esc(f.q)}"></div>
-  <p class="sub">Para subir material, abre una actividad en el Calendario y usa <b>Subir material</b>.</p>
+  <p class="sub">Para subir material, crea o abre una actividad o un contenido y usa <b>Subir material</b>.</p>
   <div id="repo-lista"></div>`;
   const pintar = () => {
     const q = f.q.trim().toLowerCase();
