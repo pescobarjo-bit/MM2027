@@ -51,7 +51,7 @@ De dónde sale cada dato:
 
 - **Facebook** entrega el total de seguidores de cada día (`page_follows`), también de meses anteriores. El último día disponible es ayer.
 - **Instagram** entrega solo el total de hoy (`followers_count`) y los movimientos de los últimos 30 días. Con los que llegaron (`follower_count_1d`) y los que se fueron (`follows_and_unfollows` menos los que llegaron) la función calcula los días anteriores. Esos días se ven con línea punteada y el signo ≈.
-- Cada vez que alguien abre el Dashboard, la función guarda los días de Instagram en la tabla. El historial crece desde la primera consulta. Si nadie abre el Dashboard durante más de 28 días, los días anteriores a ese plazo quedan sin dato.
+- Los gráficos se ven en la pestaña **Métricas**. Cada vez que alguien abre el Dashboard o Métricas, la función guarda los días de Instagram en la tabla. El historial crece desde la primera consulta. Si nadie abre ninguna de las dos durante más de 28 días, los días anteriores a ese plazo quedan sin dato.
 
 ## Qué muestra
 
