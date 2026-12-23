@@ -133,10 +133,10 @@ nav a.activo { background: var(--azul-osc); }
 .ag-dia header { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; }
 .ag-dia h3 { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .ag-dia header .feriado-tag { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; }
-.ag-dia.es-hoy h3.fecha-hoy { flex-shrink: 0; padding: 0 8px; border-radius: 99px; background: var(--coral); color: var(--texto); font-size: 14px; line-height: 24px; }
 .ag-dia.pasado h3 { color: var(--texto-2); }
-.ag-dia.es-hoy { background: #f5fbfe; }
-.ag-dia.es-hoy h3 { color: var(--azul); }
+/* Hoy: marco y fondo con el color de quien está de turno (variables --t-*); azul si no hay turno. */
+.ag-dia.es-hoy { background: color-mix(in srgb, var(--t-fondo, #dff0fa) 45%, #fff); box-shadow: inset 0 0 0 2px var(--t-borde, var(--azul)); border-radius: 8px; }
+.ag-dia.es-hoy h3 { color: var(--t-texto, var(--azul-osc)); font-size: 16px; }
 .agenda .ag-dia.es-feriado, .cal-celda.es-feriado, .cont-dia.es-feriado { background: var(--feriado); }
 .ag-avisos { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 8px; }
 .ag-avisos > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -417,10 +417,6 @@ nav a.activo { background: var(--azul-osc); }
 .sem-nav { display: flex; flex-shrink: 0; gap: 4px; }
 .sem-nav .btn:disabled { cursor: default; }
 .sem-panel h2 small { font-weight: 400; }
-/* El día de hoy lleva el mismo marco coral que en el calendario anual. */
-.sem-panel .ag-dia.es-hoy:not(.es-feriado) { background: #fff4f1; }
-.sem-panel .ag-dia.es-hoy { box-shadow: inset 0 0 0 2px var(--coral); border-radius: 8px; }
-.sem-panel .ag-dia.es-hoy h3:not(.fecha-hoy) { color: var(--texto); font-size: 16px; }
 .sem-panel .ag-dia.es-hoy .sem-nombre { font-weight: 600; }
 .sem-turno { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 8px; min-width: 0; }
 .sem-turno > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

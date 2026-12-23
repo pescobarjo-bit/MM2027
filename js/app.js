@@ -425,11 +425,12 @@ function feriadoTag(f) {
 
 // Encabezado de un día de la semana. El feriado va siempre al costado derecho de la fecha,
 // para que los turnos queden alineados entre los días.
-// Si hoy es feriado no caben los dos avisos: la fecha misma se marca en coral, sin "Hoy".
-const cabDia = (nombre, d) => {
-  const fer = feriadoDe(d);
-  const esHoy = d === iso(hoy());
-  return `<header><h3 ${esHoy && fer ? 'class="fecha-hoy" title="Hoy"' : ''}>${nombre} ${parse(d).getDate()}</h3>${fer ? feriadoTag(fer) : esHoy ? '<span class="badge-hoy">Hoy</span>' : ''}</header>`;
+const cabDia = (nombre, d) => `<header><h3>${nombre} ${parse(d).getDate()}</h3>${feriadoTag(feriadoDe(d))}</header>`;
+// Clases y atributos de un día de la semana. Hoy toma el color de quien está de turno (azul si no hay turno).
+const attrsDia = (d) => {
+  const h = iso(hoy());
+  const color = d === h ? turnoDe(d)?.color : '';
+  return `class="ag-dia ${feriadoDe(d) ? 'es-feriado' : ''} ${d === h ? 'es-hoy' : ''} ${color ? `turno-${color}` : ''} ${d < h ? 'pasado' : ''}" ${d === h ? 'aria-current="date"' : ''} aria-label="${d === h ? 'Hoy, ' : ''}${fechaLarga(d)}"`;
 };
 // Lo mismo en los calendarios por mes: nombre del feriado junto al número (en teléfono, solo la marca roja).
 const feriadoCab = (f) => (f ? `<span class="cal-feriado" title="${esc(feriadoTitulo(f))}">${esc(f.nombre)}</span><span class="feriado-rect" title="${esc(feriadoTitulo(f))}"></span>` : '');
@@ -579,13 +580,12 @@ function agendaItem(a, oculto) {
   </button>`;
 }
 function agendaSemana(acts, ini) {
-  const hISO = iso(hoy());
   return `<div class="agenda">${DIAS.map((nombre, i) => {
     const d = iso(sumar(ini, i));
     const delDia = acts.filter((a) => a.fecha === d);
     const avisos = `${turnoTag(turnoDe(d))}${flTags(enFeriadoLegal(d))}`;
     return `
-    <section class="ag-dia ${feriadoDe(d) ? 'es-feriado' : ''} ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+    <section ${attrsDia(d)}>
       ${cabDia(nombre, d)}
       <div class="ag-avisos">${avisos}</div>
       <div class="ag-lista">
@@ -918,12 +918,11 @@ async function vistaCalendario(v) {
 // ---------------------------------------------------------------------
 // Turnos de una semana, de lunes a domingo (ini = lunes). Solo lectura: se cambian en el calendario.
 function semanaTurnos(ini) {
-  const hISO = iso(hoy());
   return `<div class="agenda">${DIAS.map((nombre, i) => {
     const d = iso(sumar(ini, i));
     const t = turnoDe(d);
     return `
-    <section class="ag-dia ${feriadoDe(d) ? 'es-feriado' : ''} ${d === hISO ? 'es-hoy' : ''} ${d < hISO ? 'pasado' : ''}" aria-label="${fechaLarga(d)}">
+    <section ${attrsDia(d)}>
       ${cabDia(nombre, d)}
       <div class="sem-turno">
         ${t ? `<div class="sem-nombre turno-${t.color}">${esc(t.nombre)}</div>` : '<div class="dia-vacio">Sin turno</div>'}
