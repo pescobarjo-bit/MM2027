@@ -21,10 +21,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const WINDSOR = 'https://connectors.windsor.ai';
-// Cuentas del Alcalde. Windsor.ai también tiene conectadas las páginas municipales:
-// sin este filtro entregaría las publicaciones y las métricas de todas juntas.
-const CUENTAS: Record<string, string> = { facebook_organic: '1681373855424114', instagram: '17841401823272176' };
-const delAlcalde = (conector: string, filas: Fila[]) => filas.filter((f) => String(f.account_id) === CUENTAS[conector]);
+// Página de Facebook del Alcalde. Windsor.ai también tiene conectadas las páginas municipales:
+// sin este filtro entregaría las publicaciones y las métricas de todas juntas. Instagram tiene
+// una sola cuenta conectada, y sus filas traen otro identificador, así que no se filtra.
+const PAGINA_ALCALDE = '1681373855424114';
+const delAlcalde = (conector: string, filas: Fila[]) =>
+  (conector === 'facebook_organic' ? filas.filter((f) => String(f.account_id) === PAGINA_ALCALDE) : filas);
 const TIEMPO_MAX_MS = 100_000; // tiempo máximo por consulta a Windsor
 const CACHE_MS = 10 * 60 * 1000;
 const TANDA = 30; // imágenes por llamada
@@ -56,7 +58,7 @@ async function windsor(conector: string, campos: string[], desde: string, hasta:
   if (previo && previo.vence > Date.now()) return previo.filas;
   const clave = Deno.env.get('WINDSOR_API_KEY');
   if (!clave) throw new Error('Falta el secreto WINDSOR_API_KEY en Supabase.');
-  const url = `${WINDSOR}/${conector}?` + new URLSearchParams({ api_key: clave, date_from: desde, date_to: hasta, fields: ['account_id', ...campos].join(','), select_accounts: CUENTAS[conector] });
+  const url = `${WINDSOR}/${conector}?` + new URLSearchParams({ api_key: clave, date_from: desde, date_to: hasta, fields: ['account_id', ...campos].join(',') });
   let res: Response;
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(TIEMPO_MAX_MS) });
