@@ -172,13 +172,15 @@ async function crearSupabase(cfg) {
       }
       return data;
     },
-    // Contenidos municipales: publicaciones de Facebook de una unidad (CONFIG.MUNICIPALES), de la más antigua a la más nueva.
+    // Contenidos municipales: publicaciones de Facebook de una unidad (CONFIG.MUNICIPALES) o, sin "unidad", de todas.
+    // De la más antigua a la más nueva.
     async listarMunicipales({ unidad, desde, hasta, destacados = false, soloFechas = false }) {
       const PAGINA = 1000;
       const filas = [];
       for (;;) {
         let q = sb.from('contenidos_municipales')
-          .select(soloFechas ? 'fecha' : 'id, unidad, fecha, hora, copy, enlace, miniatura, destacado').eq('unidad', unidad);
+          .select(soloFechas ? 'fecha' : 'id, unidad, fecha, hora, copy, enlace, miniatura, destacado');
+        if (unidad) q = q.eq('unidad', unidad);
         if (desde) q = q.gte('fecha', desde);
         if (hasta) q = q.lte('fecha', hasta);
         if (destacados) q = q.eq('destacado', true);
@@ -331,7 +333,7 @@ function crearDemo() {
 
     async listarMunicipales({ unidad, desde, hasta, destacados = false, soloFechas = false }) {
       return datos.municipales
-        .filter((c) => c.unidad === unidad && (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta) && (!destacados || c.destacado))
+        .filter((c) => (!unidad || c.unidad === unidad) && (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta) && (!destacados || c.destacado))
         .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))
         .map((c) => (soloFechas ? { fecha: c.fecha } : { ...c }));
     },

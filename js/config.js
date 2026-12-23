@@ -43,6 +43,8 @@ export const CONFIG = {
     { id: 'veterinaria',   nombre: 'Linares Veterinaria',   color: '#215EAA', color2: '#B7CE02' },
   ],
   MUNICIPALES_DESDE: 2025, // primer año cargado
+  // Redes del Alcalde: color con que se identifican sus contenidos junto a los de las unidades.
+  RED_ALCALDE: { nombre: 'Mario Meza', color: '#0069B3' },
 
   // Enlaces del contenido publicado (campo de la base de datos y etiqueta).
   ENLACES: [

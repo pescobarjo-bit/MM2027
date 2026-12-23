@@ -1029,8 +1029,39 @@ function contDestacados(lista) {
       || vacio('No hay contenidos destacados con estos filtros. Marca la casilla «Destacado» de un contenido para verlo aquí')}`;
 }
 
+// Contenidos destacados del Alcalde y de las unidades municipales con una misma forma, para el calendario de Actividades.
+function unirDestacados(contenidos, municipales) {
+  return [
+    ...contenidos.filter((a) => a.tipo === 'contenido' && a.destacado).map((a) => ({
+      id: a.id, fecha: a.fecha, hora: a.hora, titulo: a.titulo, texto: '', miniatura: a.miniatura, red: CONFIG.RED_ALCALDE, enlaces: enlacesDe(a),
+    })),
+    ...CONFIG.MUNICIPALES.flatMap((u) => municipales.filter((c) => c.unidad === u.id).map((c) => ({
+      id: c.id, fecha: c.fecha, hora: c.hora, titulo: c.copy || 'Publicación sin texto', texto: c.copy, miniatura: c.miniatura, red: u,
+      enlaces: [{ red: 'Facebook', url: c.enlace }],
+    }))),
+  ];
+}
+const destFicha = (c) => `
+  <button class="cont-item dest-item" data-cont="${esc(c.id)}" style="${muniColor(c.red)}" title="${esc(`Destacado de ${c.red.nombre}: ${c.titulo}`)}">
+    <span class="dest-red">${esc(c.red.nombre)}</span>
+    <span class="cont-titulo">${esc(c.titulo)}</span>
+  </button>`;
+// Destacados de un día, en la ventana de Actividades.
+const destDia = (c, elegido) => `
+  <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${muniColor(c.red)}">
+    <div class="dia-cuerpo">
+      <div class="dia-info">
+        <div class="item-meta"><span class="tag dest-tag">${esc(c.red.nombre)}</span>${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
+        ${c.texto ? `<p class="dia-texto">${esc(c.texto)}</p>` : `<h4>${esc(c.titulo)}</h4>`}
+      </div>
+      <div class="dia-mini">${muniImagen(c)}</div>
+    </div>
+    <div class="dia-acciones">${c.enlaces.map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}</div>
+  </article>`;
+
 // lista: actividades o contenidos (tipo) ya filtrados del año de "mes".
-function calendarioMes(lista, mes, tipo) {
+// destacados: contenidos que se suman a las actividades de cada día (unirDestacados).
+function calendarioMes(lista, mes, tipo, destacados = []) {
   const esCont = tipo === 'contenido';
   const anio = mes.getFullYear();
   const porDia = new Map();
@@ -1041,6 +1072,7 @@ function calendarioMes(lista, mes, tipo) {
     porDia.set(a.fecha, [...(porDia.get(a.fecha) || []), a]);
   }
   const delMes = lista.filter((a) => a.fecha.startsWith(iso(mes).slice(0, 7)));
+  const destMes = destacados.filter((c) => c.fecha.startsWith(iso(mes).slice(0, 7)));
   // Resumen del mes: contenidos por red, actividades por estado.
   const resumen = (esCont
     ? CONFIG.CANALES.map((c) => [logoRed(c), delMes.filter((a) => redesDe(a).includes(c)).length])
@@ -1059,15 +1091,19 @@ function calendarioMes(lista, mes, tipo) {
     const f = iso(d);
     if (d.getMonth() !== mes.getMonth()) return '<div class="cont-dia fuera"></div>';
     const del = porDia.get(f) || [];
+    const dest = destMes.filter((c) => c.fecha === f);
     const fer = feriadoDe(f);
     // Si sobra uno solo, se muestra en vez de "Ver 1 más".
-    const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
+    const max = del.length <= CONT_MAX + 1 ? del.length : CONT_MAX;
+    const maxDest = dest.length <= CONT_MAX + 1 ? dest.length : CONT_MAX;
+    const resto = del.length - max + dest.length - maxDest;
     return `
-    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
-      <div class="cont-lista">${visibles.map(item).join('')}
-        ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
+    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length || dest.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}${dest.length ? ` y ${cuantos(dest.length, 'contenido destacado', 'contenidos destacados')}` : ''}">${d.getDate()}</button>${feriadoCab(fer)}</div>
+      <div class="cont-lista">${del.slice(0, max).map(item).join('')}${dest.slice(0, maxDest).map(destFicha).join('')}
+        ${resto ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${resto} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
+      ${dest.length ? `<span class="dest-puntos" aria-hidden="true">${[...new Set(dest.map((c) => c.red))].map((r) => `<span class="muni-color" style="${muniColor(r)}"></span>`).join('')}</span>` : ''}
     </div>`;
   };
   const celdas = [];
@@ -1083,11 +1119,11 @@ function calendarioMes(lista, mes, tipo) {
         <button class="btn btn-sec" data-ir-mes="${iso(new Date(anio, mes.getMonth() + 1, 1))}" data-foco="sig" aria-label="Mes siguiente">›</button>
         <button class="btn btn-sec" data-ir-mes="${hISO.slice(0, 7)}-01" data-foco="hoy">Hoy</button>
       </div>
-      <p class="cont-resumen"><b>${nDe(tipo, delMes.length)}</b>${resumen.map(([t, n]) => `<span>${t} ${n}</span>`).join('')}</p>
+      <p class="cont-resumen"><b>${nDe(tipo, delMes.length)}</b>${[...resumen, ...(destMes.length ? [['Contenidos destacados', destMes.length]] : [])].map(([t, n]) => `<span>${t} ${n}</span>`).join('')}</p>
     </div>
     <div class="cont-meses" role="group" aria-label="Meses de ${anio}">${MESES.map((m, i) => `
       <button class="cont-mes ${i === mes.getMonth() ? 'activo' : ''}" data-ir-mes="${iso(new Date(anio, i, 1))}" data-foco="m${i}" aria-pressed="${i === mes.getMonth()}" aria-label="${cap(m)}: ${nDe(tipo, porMes[i])}"><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`).join('')}</div>
-    ${delMes.length ? '' : `<p class="sub cont-sin">No hay ${esCont ? 'contenidos' : 'actividades'} en ${MESES[mes.getMonth()]} con estos filtros</p>`}
+    ${delMes.length || destMes.length ? '' : `<p class="sub cont-sin">No hay ${esCont ? 'contenidos' : 'actividades'} en ${MESES[mes.getMonth()]} con estos filtros</p>`}
     <div class="cal">${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}${celdas.join('')}</div>
   </section>`;
 }
@@ -1203,7 +1239,8 @@ async function actualizarContenidos(dia = '') {
 }
 
 // Ventana de lectura con las actividades o los contenidos (tipo) de un día. "elegido": id del que se presionó.
-function abrirDia(tipo, fecha, lista, elegido, drive) {
+// "destacados": contenidos destacados de ese día, que en Actividades van bajo las actividades.
+function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
   const esCont = tipo === 'contenido';
   const puede = puedeEditarTipo(tipo);
   const ficha = (a) => {
@@ -1237,6 +1274,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
     cuerpo: `
       ${fer ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(fer))}</b></div>` : ''}
       ${lista.length ? lista.map(ficha).join('') : vacio(`Sin ${esCont ? 'contenidos' : 'actividades'} este día`)}
+      ${destacados.length ? `<h3 class="dest-tit">Contenidos destacados</h3>${destacados.map((c) => destDia(c, elegido)).join('')}` : ''}
       ${puede ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
       ${puede && esCont ? `<button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en Facebook e Instagram">Actualizar</button>
       <div class="act-resultado act-dia" id="act-dia" data-fecha="${fecha}" role="status" hidden></div>` : ''}`,
@@ -1260,7 +1298,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
     else if (e.target.closest('[data-nuevo-dia]')) abrirActividad(null, fecha, tipo);
   });
   $('#modal .cerrar').focus();
-  if (elegido && lista.length > 1) $('.dia-cont.elegido', form)?.scrollIntoView({ block: 'center' });
+  if (elegido && lista.length + destacados.length > 1) $('.dia-cont.elegido', form)?.scrollIntoView({ block: 'center' });
 }
 
 // ---------------------------------------------------------------------
@@ -1553,12 +1591,16 @@ async function vistaHistorico(v, tipo = 'actividad') {
   if (enCal && !f.mes) f.mes = `${iso(hoy()).slice(0, 7)}-01`;
   const anioCal = enCal ? f.mes.slice(0, 4) : '';
   const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : enDest ? { orden: 'desc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
-  const [todasTipos, materiales] = await Promise.all([
+  const [todasTipos, materiales, destMuni] = await Promise.all([
     state.db.listarActividades(rango),
     (esCont || enCal) && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
+    // Si fallan, el calendario de Actividades se muestra igual.
+    !esCont && enCal ? state.db.listarMunicipales({ desde: rango.desde, hasta: rango.hasta, destacados: true })
+      .catch((e) => { toast(`No se pudieron leer los destacados municipales. ${e.message}`, 'error'); return []; }) : [],
   ]);
   const todas = todasTipos.filter((a) => a.tipo === tipo && (!enDest || a.destacado));
   cachear(todas);
+  const destacados = !esCont && enCal ? unirDestacados(todasTipos, destMuni) : [];
   const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
   // Carpetas de Drive de cada actividad o contenido (una por destino, sin repetir).
   const carpetas = new Map();
@@ -1612,6 +1654,12 @@ async function vistaHistorico(v, tipo = 'actividad') {
       (!q || [a.titulo, a.lugar, a.descripcion, responsableDe(a)].some((x) => x && x.toLowerCase().includes(q))));
   };
 
+  // La búsqueda también revisa los destacados. Categoría y estado son de las actividades: al usarlos, los destacados se ocultan.
+  const filtrarDest = () => {
+    const q = f.q.trim().toLowerCase();
+    return f.categoria || f.estado ? [] : destacados.filter((c) => !q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q));
+  };
+
   const enlaces = (a) => enlacesDe(a).map((e) =>
     `<a href="${esc(e.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(e.red)}</a>`).join(' · ');
   const drive = (a) => (carpetas.get(a.id) || []).map((c) =>
@@ -1633,7 +1681,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const pintar = () => {
     const res = filtrar();
     if (enCal) {
-      $('#hist-res').innerHTML = calendarioMes(res, parse(f.mes), tipo);
+      $('#hist-res').innerHTML = calendarioMes(res, parse(f.mes), tipo, filtrarDest());
       if (esCont) completarMiniaturas(f.mes.slice(0, 7), todas);
       return;
     }
@@ -1668,7 +1716,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
   $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaMes; router(); }));
-  mostrarDia = enCal || enDest ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
+  mostrarDia = enCal || enDest ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive, filtrarDest().filter((c) => c.fecha === dia)) : null;
   $('#hist-res').addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
   if (enCal || enDest) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
