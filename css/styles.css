@@ -132,7 +132,7 @@ nav a.activo { background: var(--azul-osc); }
 .ag-dia { background: var(--blanco); padding: 12px 8px; min-width: 0; }
 .ag-dia header { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 24px; }
 .ag-dia h3 { font-size: 14px; font-weight: 600; white-space: nowrap; }
-.ag-dia header .feriado-tag { min-width: 0; margin-right: auto; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; }
+.ag-dia header .feriado-tag { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; }
 .ag-dia.es-hoy h3.fecha-hoy { flex-shrink: 0; padding: 0 8px; border-radius: 99px; background: var(--coral); color: var(--texto); font-size: 14px; line-height: 24px; }
 .ag-dia.pasado h3 { color: var(--texto-2); }
 .ag-dia.es-hoy { background: #f5fbfe; }
@@ -390,10 +390,10 @@ nav a.activo { background: var(--azul-osc); }
 .cal-cab .cal-feriado { min-width: 0; margin-right: auto; }
 .cal-cab .cal-feriado + .feriado-rect { display: none; }
 .cal-feriado {
-  font-size: 12px; font-weight: 600; color: #fff; background: #d81b1b; border-radius: 4px; padding: 0 4px;
+  font-size: 12px; font-weight: 600; color: #fff; background: #d81b1b; border-radius: 99px; padding: 0 8px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.feriado-tag { display: inline-block; font-size: 12px; font-weight: 600; color: #fff; background: #d81b1b; border-radius: 4px; padding: 2px 8px; white-space: nowrap; }
+.feriado-tag { display: inline-block; font-size: 12px; font-weight: 600; color: #fff; background: #d81b1b; border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
 .fl-tag {
   display: inline-block; font-size: 12px; font-weight: 600; border-radius: 4px; padding: 2px 8px; white-space: nowrap;
   background: #fff; color: var(--t-texto); border: 1px dashed var(--t-borde);
