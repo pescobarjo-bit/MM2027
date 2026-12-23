@@ -983,7 +983,7 @@ async function vistaTurnos(v) {
 // ---------------------------------------------------------------------
 // ACTIVIDADES y CONTENIDOS por mes. Los contenidos llevan el logo de cada red; las actividades, su estado
 // ---------------------------------------------------------------------
-const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista' };
+const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista', destacados: 'Destacados' }; // «Destacados» solo en los contenidos
 const CONT_MAX = 3; // fichas visibles por día antes de "Ver más"
 const nDe = (tipo, n) => `${n} ${n === 1 ? tipo : { actividad: 'actividades', contenido: 'contenidos' }[tipo]}`;
 const nombreMes = (d) => `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
@@ -1003,6 +1003,30 @@ function enlaceRed(a, red) {
   return url
     ? `<a href="${esc(url)}" target="_blank" rel="noopener" aria-label="Ver en ${esc(red)}: ${esc(a.titulo)}">${logoRed(red)} ${esc(red)}</a>`
     : `<span class="muni-red">${logoRed(red)} ${esc(red)}</span>`;
+}
+
+// Casilla "Destacado" de un contenido. Si la base de datos aún no tiene la columna (undefined), no se muestra.
+const contCheck = (a) => (a.destacado === undefined ? '' : muniCheck(a));
+// Ficha pequeña de un contenido, igual a la de Contenidos Municipales: imagen, texto, enlaces y casilla.
+const contFicha = (a, conFecha = false) => `
+  <article class="muni-item ${a.destacado ? 'destacado' : ''}" data-cont="${a.id}">
+    <button type="button" class="muni-abrir" title="${esc(a.titulo)}">
+      <span data-mini-cont="${a.id}">${muniImagen(a)}</span>
+      ${conFecha ? `<span class="muni-fecha">${fechaCorta(a.fecha)}</span>` : ''}
+      <span class="muni-copy">${esc(a.titulo)}</span>
+    </button>
+    <div class="muni-pie">${redesDe(a).map((r) => enlaceRed(a, r)).join('')}${a.estado === 'publicada' ? '' : `<span class="muni-estado">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${estadoTag(a)}</span>`}${contCheck(a)}</div>
+  </article>`;
+
+// Contenidos destacados, agrupados por mes. "lista" viene del más reciente al más antiguo.
+function contDestacados(lista) {
+  const grupos = new Map();
+  for (const a of lista) grupos.set(a.fecha.slice(0, 7), [...(grupos.get(a.fecha.slice(0, 7)) || []), a]);
+  return `
+    <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
+    ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
+      <div class="muni-grilla">${del.map((a) => contFicha(a, true)).join('')}</div></section>`).join('')
+      || vacio('No hay contenidos destacados con estos filtros. Marca la casilla «Destacado» de un contenido para verlo aquí')}`;
 }
 
 // lista: actividades o contenidos (tipo) ya filtrados del año de "mes".
@@ -1025,15 +1049,7 @@ function calendarioMes(lista, mes, tipo) {
   const fin = sumar(lunes(new Date(anio, mes.getMonth() + 1, 0)), 6);
   const hISO = iso(hoy());
 
-  // Los contenidos usan la misma ficha que Contenidos Municipales: imagen, texto y enlaces.
-  const item = (a) => (esCont ? `
-    <article class="muni-item" data-cont="${a.id}">
-      <button type="button" class="muni-abrir" title="${esc(a.titulo)}">
-        <span data-mini-cont="${a.id}">${muniImagen(a)}</span>
-        <span class="muni-copy">${esc(a.titulo)}</span>
-      </button>
-      <div class="muni-pie">${redesDe(a).map((r) => enlaceRed(a, r)).join('')}${a.estado === 'publicada' ? '' : `<span class="muni-estado">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${estadoTag(a)}</span>`}</div>
-    </article>` : `
+  const item = (a) => (esCont ? contFicha(a) : `
     <button class="cont-item tipo-${a.tipo} estado-${a.estado}" data-cont="${a.id}" title="${esc(a.titulo)}">
       <span class="cont-meta">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
       <span class="cont-titulo">${esc(a.titulo)}</span>
@@ -1210,6 +1226,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
         ${enlacesDe(a).map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}
         ${drive(a)}
         <button type="button" class="btn-link" data-abrir-ficha="${a.id}">${puede ? 'Editar' : 'Ver ficha'}</button>
+        ${esCont ? contCheck(a) : ''}
       </div>
     </article>`;
   };
@@ -1227,6 +1244,9 @@ function abrirDia(tipo, fecha, lista, elegido, drive) {
   pintarActualizacion();
   const form = $('#modal-form');
   $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarContenidos(fecha));
+  // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
+  $$('[data-destacar]', form).forEach((x) => { x.disabled = !puede; });
+  form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
   form.addEventListener('click', (e) => {
     const t = e.target.closest('[data-texto]');
     if (t) {
@@ -1292,26 +1312,29 @@ function muniCalendario(porDia, mes) {
 }
 
 // Marca o quita "Destacado". Si no se puede guardar, la casilla vuelve a como estaba.
-async function destacarMuni(caja, porId) {
+// "item": la publicación en memoria. "guardar": método de db.js que recibe el id y el valor.
+async function destacar(caja, item, guardar) {
   const id = caja.dataset.destacar;
   const valor = caja.checked;
   const mostrar = (x) => {
-    porId.get(id).destacado = x;
+    item.destacado = x;
     $$('[data-destacar]').filter((b) => b.dataset.destacar === id).forEach((b) => {
       b.checked = x;
-      b.closest('[data-muni]').classList.toggle('destacado', x);
+      b.closest('.muni-item, .dia-cont').classList.toggle('destacado', x);
     });
   };
   caja.disabled = true;
   mostrar(valor);
   try {
-    await state.db.destacarMunicipal(id, valor);
+    await guardar(id, valor);
   } catch (e) {
     mostrar(!valor);
     toast(`No se pudo guardar. ${e.message}`, 'error');
   }
   caja.disabled = false;
 }
+const destacarMuni = (caja, porId) => destacar(caja, porId.get(caja.dataset.destacar), (id, x) => state.db.destacarMunicipal(id, x));
+const destacarContenido = (caja) => destacar(caja, state.cache.get(caja.dataset.destacar), (id, x) => state.db.destacarContenido(id, x));
 
 // Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
 function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
@@ -1526,14 +1549,15 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const hasta = esCont ? f.hasta || iso(hoy()) : f.hasta;
   // Se ve por mes en el calendario (se lee el año completo) o como lista.
   const enCal = f.vista === 'calendario';
+  const enDest = f.vista === 'destacados'; // los de todos los años
   if (enCal && !f.mes) f.mes = `${iso(hoy()).slice(0, 7)}-01`;
   const anioCal = enCal ? f.mes.slice(0, 4) : '';
-  const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
+  const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : enDest ? { orden: 'desc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
   const [todasTipos, materiales] = await Promise.all([
     state.db.listarActividades(rango),
     (esCont || enCal) && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
   ]);
-  const todas = todasTipos.filter((a) => a.tipo === tipo);
+  const todas = todasTipos.filter((a) => a.tipo === tipo && (!enDest || a.destacado));
   cachear(todas);
   const categorias = [...new Set([...CONFIG.CATEGORIAS, ...todas.map((a) => a.categoria).filter(Boolean)])];
   // Carpetas de Drive de cada actividad o contenido (una por destino, sin repetir).
@@ -1557,7 +1581,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     </div>
   </header>
   ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
-  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).map(([k, t]) =>
+  <div class="tabs" role="group" aria-label="Forma de ver ${esCont ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).filter(([k]) => esCont || k !== 'destacados').map(([k, t]) =>
     `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>
   ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
@@ -1566,7 +1590,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(estadosDe(tipo), f.estado)}</select>
-    ${!enCal && (esCont || f.periodo === 'fechas') ? `
+    ${!enCal && !enDest && (esCont || f.periodo === 'fechas') ? `
     <div class="f-fechas">
       <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
       <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
@@ -1613,6 +1637,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
       if (esCont) completarMiniaturas(f.mes.slice(0, 7), todas);
       return;
     }
+    if (enDest) { $('#hist-res').innerHTML = contDestacados(res); return; }
     let mesActual = '';
     $('#hist-res').innerHTML = `
       <p class="sub">${res.length} resultado${res.length === 1 ? '' : 's'}</p>
@@ -1643,8 +1668,9 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
   $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaMes; router(); }));
-  mostrarDia = enCal ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
-  if (enCal) $('#hist-res').addEventListener('click', (e) => {
+  mostrarDia = enCal || enDest ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive) : null;
+  $('#hist-res').addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
+  if (enCal || enDest) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
       f.mes = ir.dataset.irMes;
@@ -1652,12 +1678,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
       pintar();
       return $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus();
     }
-    if (e.target.closest('a')) return; // el enlace a la red no abre el día
-    const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont;
+    if (e.target.closest('a, label')) return; // el enlace y la casilla no abren el día
+    const id = e.target.closest('[data-cont]')?.dataset.cont;
+    const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont || (id && state.cache.get(id).fecha);
     if (!dia) return;
     // El aviso de una actualización anterior no se repite al volver a abrir un día.
     if (actualizacion.dia && !actualizacion.activa) Object.assign(actualizacion, { dia: '', resultado: null, error: '' });
-    mostrarDia(dia, e.target.closest('[data-cont]')?.dataset.cont);
+    mostrarDia(dia, id);
   });
   $$('[data-periodo-act]', v).forEach((b) => b.addEventListener('click', () => { f.periodo = b.dataset.periodoAct; router(); }));
 

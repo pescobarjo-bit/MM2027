@@ -2,6 +2,7 @@
 :root {
   /* Paleta Alcalde Mario Meza: #0069B3 · #00A7E7 · #FFFFFF · #FF6A4D */
   --azul: #0069b3;
+  --unidad: var(--azul); /* cada unidad municipal pone el suyo */
   --azul-osc: #00528c;
   --azul-claro: #e3f4fc;
   --celeste: #00a7e7;
