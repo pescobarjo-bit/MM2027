@@ -564,6 +564,18 @@ nav a.activo { background: var(--azul-osc); }
 .act-dia { margin: 8px 0 0; }
 .act-falla { color: var(--rojo); }
 
+/* ---------- Actividades: contenidos destacados, con el color de su red ---------- */
+.dest-item, .dest-item:hover { padding: 0; overflow: hidden; border: 1px solid var(--borde); background: #fff; }
+.dest-red { display: block; padding: 4px 8px; color: var(--unidad); font-size: 12px; font-weight: 600; transition: background-color .15s var(--curva); }
+.dest-cuerpo { display: block; padding: 8px; font-weight: 500; }
+.dest-cuerpo, .dest-tag { background: var(--unidad); color: var(--dest-letra); }
+.dest-item:hover .dest-red { background: var(--fondo); }
+.dest-tit { margin: 24px 0 12px; font-size: 16px; font-weight: 600; }
+.dest-puntos { display: none; }
+@media (max-width: 800px) {
+  .dest-puntos { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+}
+
 /* ---------- Contenidos Municipales ---------- */
 a.tab { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
 a.tab.activo { background: var(--unidad); border-color: var(--unidad); color: var(--unidad-letra); }
