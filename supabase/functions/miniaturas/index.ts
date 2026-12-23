@@ -21,6 +21,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const WINDSOR = 'https://connectors.windsor.ai';
+// Cuentas del Alcalde. Windsor.ai también tiene conectadas las páginas municipales:
+// sin este filtro entregaría las publicaciones y las métricas de todas juntas.
+const CUENTAS: Record<string, string> = { facebook_organic: '1681373855424114', instagram: '17841401823272176' };
+const delAlcalde = (conector: string, filas: Fila[]) => filas.filter((f) => String(f.account_id) === CUENTAS[conector]);
 const TIEMPO_MAX_MS = 100_000; // tiempo máximo por consulta a Windsor
 const CACHE_MS = 10 * 60 * 1000;
 const TANDA = 30; // imágenes por llamada
@@ -52,7 +56,7 @@ async function windsor(conector: string, campos: string[], desde: string, hasta:
   if (previo && previo.vence > Date.now()) return previo.filas;
   const clave = Deno.env.get('WINDSOR_API_KEY');
   if (!clave) throw new Error('Falta el secreto WINDSOR_API_KEY en Supabase.');
-  const url = `${WINDSOR}/${conector}?` + new URLSearchParams({ api_key: clave, date_from: desde, date_to: hasta, fields: campos.join(',') });
+  const url = `${WINDSOR}/${conector}?` + new URLSearchParams({ api_key: clave, date_from: desde, date_to: hasta, fields: ['account_id', ...campos].join(','), select_accounts: CUENTAS[conector] });
   let res: Response;
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(TIEMPO_MAX_MS) });
@@ -64,8 +68,9 @@ async function windsor(conector: string, campos: string[], desde: string, hasta:
   }
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !Array.isArray(j.data)) throw new Error(`Windsor.ai (${conector}) respondió ${res.status}.`);
-  cache.set(llave, { vence: Date.now() + CACHE_MS, filas: j.data });
-  return j.data;
+  const filas = delAlcalde(conector, j.data);
+  cache.set(llave, { vence: Date.now() + CACHE_MS, filas });
+  return filas;
 }
 
 // --- Fechas -----------------------------------------------------------
