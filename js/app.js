@@ -57,6 +57,7 @@ const state = {
   db: null,
   uid: undefined,
   perfil: null,
+  real: null, // mientras el Administrador mira como otro rol: { perfil, db } verdaderos (ver verComo)
   efemerides: [],
   cache: new Map(),
   dest: { vista: 'gantt', q: '', red: '', anio: '', mes: '' }, // Actividades destacadas
@@ -155,6 +156,7 @@ async function iniciar() {
 }
 
 async function cargarSesion() {
+  if (state.real) { state.db = state.real.db; state.real = null; } // recargar la sesión termina la vista como otro rol
   const s = await state.db.sesion();
   state.uid = s?.user?.id ?? null;
   if (!s) { state.perfil = null; return vistaLogin(); }
@@ -164,6 +166,36 @@ async function cargarSesion() {
   try { state.efemerides = await state.db.listarEfemerides(); } catch { state.efemerides = []; }
   renderShell();
   router();
+}
+
+// Vista por rol: el Administrador mira la plataforma como otro rol, con las mismas reglas de la interfaz.
+// La sesión sigue siendo la suya, así que mientras tanto se bloquea todo lo que escribe. Con rol vacío, vuelve a la suya.
+const ESCRIBE = /^(guardar|eliminar|destacar|nombrar|actualizar|buscarMiniaturas|miniaturas|municipales|drive)/;
+function verComo(rol) {
+  if (actualizacion.activa) { toast('Espera a que termine la actualización en curso.', 'error'); return; }
+  const real = state.real || { perfil: state.perfil, db: state.db };
+  if (real.perfil.rol !== 'admin') return;
+  cerrarModal();
+  state.real = rol ? real : null;
+  state.perfil = rol ? { ...real.perfil, rol } : real.perfil;
+  state.db = rol ? new Proxy(real.db, {
+    get: (db, metodo) => (typeof db[metodo] === 'function' && ESCRIBE.test(metodo)
+      ? async () => { throw new Error(`Estás viendo como ${ROLES[rol]}: no se guardan cambios.`); }
+      : db[metodo]),
+  }) : real.db;
+  history.replaceState(null, '', rol ? '#/inicio' : '#/roles');
+  if (rol === 'pendiente') vistaPendiente();
+  else { renderShell(); router(); }
+  if (rol) bandaRol(rol);
+  window.scrollTo(0, 0);
+}
+function bandaRol(rol) {
+  const b = document.createElement('div');
+  b.className = 'banda-rol';
+  b.setAttribute('role', 'status');
+  b.innerHTML = `<span>Estás viendo la plataforma como <b>${ROLES[rol]}</b>. No se guardan cambios</span><button class="btn" type="button">Volver a Administrador</button>`;
+  b.querySelector('button').onclick = () => verComo('');
+  app.append(b);
 }
 
 function vistaLogin(modo = 'entrar') {
@@ -275,6 +307,7 @@ function renderShell() {
     ['metricas', 'Métricas'],
   ];
   links.push(['usuarios', 'Usuarios y permisos']);
+  if (esAdmin()) links.push(['roles', 'Vista por rol']);
   const demo = state.db.modo === 'demo';
 
   app.innerHTML = `
@@ -340,8 +373,9 @@ async function router() {
   ruta ||= 'inicio';
   if (ruta === 'dashboard' || ruta === 'calendario') ruta = 'inicio'; // enlaces antiguos
   if (ruta === 'repositorio') ruta = 'contenidos'; // enlace antiguo: el material está en cada ficha
+  if (ruta === 'roles' && !esAdmin()) ruta = 'inicio';
   const vistas = {
-    inicio: vistaInicio,
+    inicio: vistaInicio, roles: vistaRoles,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
     efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas,
@@ -1164,7 +1198,7 @@ function completarMes(mes, lista) {
 // Solo si puede editar. Devuelve false si no hay nada que buscar.
 function completarMiniaturas(desde, hasta, lista) {
   const falta = lista.some((a) => a.tipo === 'contenido' && a.fecha >= desde && a.fecha <= hasta && a.miniatura === null && (a.enlace_facebook || a.enlace_instagram));
-  if (!puedeEditar() || !falta) return false;
+  if (!puedeEditar() || state.real || !falta) return false; // state.real: mirando como otro rol no se escribe
   buscarMiniaturas(desde, hasta);
   return true;
 }
@@ -1480,7 +1514,7 @@ async function completarMuni(unidad, mes, porId) {
     return;
   }
   const clave = `${unidad.id}|${mes}`;
-  if (!puedeEditar() || muniBuscadas.has(clave) || ![...porId.values()].some((c) => c.unidad === unidad.id && c.miniatura === null)) return;
+  if (!puedeEditar() || state.real || muniBuscadas.has(clave) || ![...porId.values()].some((c) => c.unidad === unidad.id && c.miniatura === null)) return;
   muniBuscadas.add(clave);
   const [y, m] = mes.split('-').map(Number);
   const omitir = [];
@@ -2090,6 +2124,42 @@ async function vistaUsuarios(v) {
       router();
     } catch (e) { toast(e.message, 'error'); }
   }));
+}
+
+// ---------------------------------------------------------------------
+// VISTA POR ROL (ruta #/roles, solo admin): qué puede hacer cada rol y cómo ve la plataforma
+// ---------------------------------------------------------------------
+// Mismas reglas de RLS (supabase/*.sql) y de puedeEditar(), esAdmin(), veMaterial()… Actualizar aquí si cambian.
+const PERMISOS = [ // sección, Administrador, Editor, Lector
+  ['Dashboard', 'Ve', 'Ve', 'Ve'],
+  ['Turnos', 'Ve y edita', 'Solo ve', 'Solo ve'],
+  ['Feriados legales', 'Ve y edita', 'Solo ve', 'No ve'],
+  ['Actividades', 'Ve y edita', 'Solo ve', 'Solo ve'],
+  ['Contenidos Mario Meza', 'Ve y edita', 'Ve y edita', 'Solo ve'],
+  ['Contenidos Municipales', 'Ve, destaca y actualiza', 'Ve, destaca y actualiza', 'Solo ve'],
+  ['Actividades destacadas', 'Ve y cambia nombres', 'Ve y cambia nombres', 'Solo ve'],
+  ['Material en Drive', 'Ve, sube y quita', 'Ve y sube', 'No ve'],
+  ['Efemérides', 'Ve y edita', 'Solo ve', 'Solo ve'],
+  ['Redes', 'Ve', 'Ve', 'Ve'],
+  ['Métricas', 'Ve', 'Ve', 'Ve'],
+  ['Exportar CSV', 'Sí', 'Sí', 'No'],
+  ['Usuarios y permisos', 'Ve y edita', 'Solo ve', 'Solo ve'],
+];
+async function vistaRoles(v) {
+  v.innerHTML = `
+  <header class="vista-cab"><div><h1>Vista por rol</h1><p class="sub">Mira la plataforma como la ve cada rol. Mientras miras, no se guardan cambios</p></div></header>
+  <div class="roles-ver">${Object.entries({
+    editor: 'Trabaja los contenidos y sube material',
+    lector: 'Solo consulta',
+    pendiente: 'Pidió acceso y aún no tiene rol',
+  }).map(([rol, t]) => `<div class="panel"><h2>${ROLES[rol]}</h2><p class="sub">${t}</p><button class="btn" data-ver-rol="${rol}">Ver como ${ROLES[rol]}</button></div>`).join('')}</div>
+  <h2 class="roles-tit">Qué puede hacer cada rol</h2>
+  <div class="tabla-wrap"><table class="tabla">
+    <thead><tr><th>Sección</th><th>Administrador</th><th>Editor</th><th>Lector</th></tr></thead>
+    <tbody>${PERMISOS.map(([sec, ...roles]) => `<tr><td><b>${sec}</b></td>${roles.map((t) => `<td class="${/^No/.test(t) ? 'rol-no' : ''}">${t}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div>
+  <p class="sub">El Pendiente no ve ninguna sección hasta que le asignes un rol en «Usuarios y permisos»</p>`;
+  $$('[data-ver-rol]', v).forEach((b) => { b.onclick = () => verComo(b.dataset.verRol); });
 }
 
 // ---------------------------------------------------------------------
