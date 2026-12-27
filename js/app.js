@@ -1637,7 +1637,7 @@ function rangoPeriodo(f, h = hoy()) {
 }
 
 // Carta Gantt de un año, o de un mes de ese año: una fila por destacada, agrupadas por unidad.
-// En el año, la barra parte en el día de la publicación y lleva la fecha y la hora. En el mes ocupa justo ese día, con la hora al lado.
+// En el año, la barra parte en el día de la publicación y lleva la fecha. En el mes ocupa justo ese día. Sin hora: Pablo pidió quitarla.
 function ganttDest(lista, anio, mes) {
   const ini = new Date(anio, mes ? Number(mes) - 1 : 0, 1);
   const fin = mes ? new Date(anio, Number(mes), 1) : new Date(Number(anio) + 1, 0, 1);
@@ -1654,9 +1654,9 @@ function ganttDest(lista, anio, mes) {
   const barra = (c) => {
     const d = dias(ini, parse(c.fecha));
     const x = `left:${(d / total) * 100}%`;
-    if (!mes) return `<span class="gantt-barra" style="${x}">${[`${Number(c.fecha.slice(8))} ${MESES[Number(c.fecha.slice(5, 7)) - 1].slice(0, 3)}`, hora(c.hora)].filter(Boolean).join(' · ')}</span>`;
-    // Al final del mes, la hora va a la izquierda para que no se corte.
-    return `<span class="gantt-barra gantt-dia ${d > total - 4 ? 'al-final' : ''}" style="${x};width:${100 / total}%">${c.hora ? `<span>${hora(c.hora)}</span>` : ''}</span>`;
+    return mes
+      ? `<span class="gantt-barra gantt-dia" style="${x};width:${100 / total}%"></span>`
+      : `<span class="gantt-barra" style="${x}">${Number(c.fecha.slice(8))} ${MESES[Number(c.fecha.slice(5, 7)) - 1].slice(0, 3)}</span>`;
   };
   return `
   <div class="gantt ${mes ? '' : 'anual'}" tabindex="0" role="region" aria-label="Carta Gantt de actividades destacadas, ${mes ? `${MESES[Number(mes) - 1]} de ` : ''}${anio}"><div class="gantt-int">
@@ -1669,7 +1669,7 @@ function ganttDest(lista, anio, mes) {
         const suyas = lista.filter((c) => c.red === u).sort((a, b) => `${a.fecha}${a.hora || ''}`.localeCompare(`${b.fecha}${b.hora || ''}`));
         return suyas.length ? `<section style="${destColor(u)}">
           <h2 class="gantt-unidad"><span class="gantt-nom"><span class="tag dest-tag">${esc(u.nombre)}</span> <small>${suyas.length}</small></span></h2>
-          ${suyas.map((c) => `<button type="button" class="gantt-fila" data-dest="${esc(c.id)}" title="${esc(`${fechaLarga(c.fecha)}${c.hora ? `, ${hora(c.hora)}` : ''}. ${u.nombre}: ${c.titulo.slice(0, 200)}`)}">
+          ${suyas.map((c) => `<button type="button" class="gantt-fila" data-dest="${esc(c.id)}" title="${esc(`${fechaLarga(c.fecha)}. ${u.nombre}: ${c.titulo.slice(0, 200)}`)}">
             <span class="gantt-nom"><span>${esc(c.titulo)}</span></span><span class="gantt-pista">${barra(c)}</span>
           </button>`).join('')}
         </section>` : '';
@@ -1698,7 +1698,7 @@ async function vistaDestacadas(v) {
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos, para planificar el año siguiente. El día y la hora son los de la publicación</p></div>
+    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos, para planificar el año siguiente. El día es el de la publicación</p></div>
     <div class="cab-acciones">${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}</div>
   </header>
   <div class="tabs" role="group" aria-label="Forma de ver las destacadas">${Object.entries({ gantt: 'Carta Gantt', lista: 'Lista' }).map(([k, t]) =>
