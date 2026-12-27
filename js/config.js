@@ -28,11 +28,11 @@ export const CONFIG = {
 
   // Subpestañas de Contenidos Municipales, en orden de importancia. "id" se guarda en la base de datos:
   // para sumar una unidad, agrégala aquí, en supabase/contenidos_municipales.sql y en la función "municipales".
-  // "color" es el del logo de la unidad. "color2" es el segundo color del logo: Seguridad y Salud usan el mismo azul.
-  // "letra" es la del texto sobre el color, cuando no es blanca.
+  // "color" es el del logo de la unidad y "color2", el segundo color del logo.
+  // La letra sobre el color es siempre blanca, salvo Seguridad: amarillo con letra azul ("letra"). Así lo definió Pablo.
   MUNICIPALES: [
-    { id: 'municipalidad', nombre: 'Linares Municipalidad', color: '#00A8E2', letra: '#1A1D23' },
-    { id: 'seguridad',     nombre: 'Linares Seguridad',     color: '#2C4491', color2: '#FFED00', letra: '#FFED00' },
+    { id: 'municipalidad', nombre: 'Linares Municipalidad', color: '#00A8E2' },
+    { id: 'seguridad',     nombre: 'Linares Seguridad',     color: '#FFED00', color2: '#2C4491', letra: '#2C4491' },
     { id: 'deportes',      nombre: 'Linares Deportes',      color: '#C20E1A' },
     { id: 'dideco',        nombre: 'Linares Dideco',        color: '#CB501C' },
     { id: 'cultura',       nombre: 'Linares Cultura',       color: '#53297F' },
