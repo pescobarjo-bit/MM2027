@@ -571,8 +571,20 @@ nav a.activo { background: var(--azul-osc); }
 .dest-cuerpo, .dest-tag { background: var(--unidad); color: var(--dest-letra); }
 .dest-item:hover .dest-red { background: var(--fondo); }
 .dest-tit { margin: 24px 0 12px; font-size: 16px; font-weight: 600; }
+.dest-tabla tr[data-dest] { cursor: pointer; }
+.dest-tabla tr[data-dest]:hover { background: var(--fondo); }
+.dest-celda { display: flex; align-items: center; gap: 12px; min-width: 240px; }
+.dest-celda .mini { width: 56px; height: 56px; flex-shrink: 0; }
+.dest-abrir { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .dest-puntos { display: none; }
 @media (max-width: 800px) {
+  .dest-tabla, .dest-tabla tbody, .dest-tabla .tabla-sep, .dest-tabla .tabla-sep td { display: block; }
+  .dest-tabla thead { display: none; }
+  .dest-tabla tr[data-dest] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid var(--borde); }
+  .dest-tabla tr[data-dest]:last-child { border-bottom: 0; }
+  .dest-tabla tr[data-dest] td { padding: 0; border: 0; }
+  .dest-tabla tr[data-dest] td:nth-child(n + 3) { flex-basis: 100%; }
+  .dest-tabla tr[data-dest] td:empty { display: none; }
   .dest-puntos { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 }
 
