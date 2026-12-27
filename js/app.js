@@ -274,7 +274,7 @@ function renderShell() {
     ['redes', 'Redes'],
     ['metricas', 'Métricas'],
   ];
-  if (esAdmin()) links.push(['usuarios', 'Usuarios y permisos']);
+  links.push(['usuarios', 'Usuarios y permisos']);
   const demo = state.db.modo === 'demo';
 
   app.innerHTML = `
@@ -339,7 +339,6 @@ async function router() {
   let [ruta, sub] = location.hash.replace(/^#\/?/, '').split('/');
   ruta ||= 'inicio';
   if (ruta === 'dashboard' || ruta === 'calendario') ruta = 'inicio'; // enlaces antiguos
-  if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
   if (ruta === 'repositorio') ruta = 'contenidos'; // enlace antiguo: el material está en cada ficha
   const vistas = {
     inicio: vistaInicio,
@@ -2043,33 +2042,35 @@ async function vistaRedes(v) {
 }
 
 // ---------------------------------------------------------------------
-// USUARIOS (solo admin)
+// USUARIOS
 // ---------------------------------------------------------------------
+// Todos ven la lista; solo el Administrador cambia roles y quita accesos (supabase/usuarios_solo_lectura.sql).
 async function vistaUsuarios(v) {
+  const admin = esAdmin();
   const perfiles = await state.db.listarPerfiles();
   const pendientes = perfiles.filter((p) => p.rol === 'pendiente').length;
 
   v.innerHTML = `
   <header class="vista-cab"><div><h1>Usuarios y permisos</h1><p class="sub">${perfiles.length} usuarios${pendientes ? ` · <b>${pendientes} pendiente${pendientes > 1 ? 's' : ''} de aprobación</b>` : ''}</p></div></header>
-  <div class="alerta info">
+  ${admin ? `<div class="alerta info">
     Para sumar a alguien: pídele que entre a la plataforma y use <b>“Solicitar acceso”</b>. Aparecerá aquí como <b>Pendiente</b> y tú le asignas un rol.
-  </div>
+  </div>` : '<div class="alerta info">Solo el Administrador puede cambiar roles o quitar accesos.</div>'}
   <div class="roles-info">
     <div><b>Administrador</b> Todo, incluidos usuarios, actividades, turnos, feriados legales y efemérides.</div>
-    <div><b>Editor</b> Ve todo, salvo los usuarios. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides ni turnos.</div>
-    <div><b>Lector</b> Ve el Dashboard, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el material en Drive ni los feriados legales.</div>
+    <div><b>Editor</b> Ve todo. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides, turnos ni usuarios.</div>
+    <div><b>Lector</b> Ve el Dashboard, los turnos, las actividades, los contenidos, las efemérides, las redes y los usuarios. No modifica ni exporta, y no ve el material en Drive ni los feriados legales.</div>
     <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
   </div>
   <div class="tabla-wrap"><table class="tabla">
-    <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Registro</th><th></th></tr></thead>
+    <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Registro</th>${admin ? '<th></th>' : ''}</tr></thead>
     <tbody>${perfiles.map((p) => {
       const yo = p.id === state.perfil.id;
       return `<tr class="${p.rol === 'pendiente' ? 'fila-pendiente' : ''}">
         <td><b>${esc(p.nombre || '')}</b>${yo ? ' <small>(tú)</small>' : ''}</td>
         <td>${esc(p.email)}</td>
-        <td><select data-rol="${p.id}" ${yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${opciones(ROLES, p.rol)}</select></td>
+        <td>${admin ? `<select data-rol="${p.id}" ${yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${opciones(ROLES, p.rol)}</select>` : esc(ROLES[p.rol] || p.rol)}</td>
         <td class="nowrap">${p.creado_en ? new Date(p.creado_en).toLocaleDateString('es-CL') : ''}</td>
-        <td>${yo ? '' : `<button class="btn-link peligro" data-quitar="${p.id}">Quitar acceso</button>`}</td>
+        ${admin ? `<td>${yo ? '' : `<button class="btn-link peligro" data-quitar="${p.id}">Quitar acceso</button>`}</td>` : ''}
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
