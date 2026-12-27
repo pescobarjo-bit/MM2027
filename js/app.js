@@ -1066,6 +1066,14 @@ const destDia = (c, elegido) => `
     <div class="dia-acciones">${c.enlaces.map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}</div>
   </article>`;
 
+// Flechas al final del calendario, con el nombre del mes al que llevan. ant y sig: primer día de ese mes, o '' si no hay.
+// atributo: el que ya escucha cada vista para cambiar de mes.
+const navAbajo = (ant, sig, atributo) => `
+  <div class="mes-abajo" role="group" aria-label="Cambiar de mes">${[[ant, 'ant', (n) => `‹ ${n}`], [sig, 'sig', (n) => `${n} ›`]].map(([m, foco, texto]) => (m
+    ? `<button class="btn btn-sec" ${atributo}="${m}" data-foco="${foco}" data-abajo aria-label="${foco === 'ant' ? 'Mes anterior' : 'Mes siguiente'}: ${nombreMes(parse(m))}">${texto(nombreMes(parse(m)))}</button>` : '<span></span>')).join('')}</div>`;
+// Tras usar esas flechas se vuelve arriba, para ver el mes nuevo desde su inicio.
+const alInicioMes = () => $('.cont-cab')?.scrollIntoView({ block: 'start' });
+
 // lista: actividades o contenidos (tipo) ya filtrados del año de "mes".
 // destacados: contenidos que se suman a las actividades de cada día (unirDestacados).
 function calendarioMes(lista, mes, tipo, destacados = []) {
@@ -1133,6 +1141,7 @@ function calendarioMes(lista, mes, tipo, destacados = []) {
       <button class="cont-mes ${i === mes.getMonth() ? 'activo' : ''}" data-ir-mes="${iso(new Date(anio, i, 1))}" data-foco="m${i}" aria-pressed="${i === mes.getMonth()}" aria-label="${cap(m)}: ${nDe(tipo, porMes[i])}"><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`).join('')}</div>
     ${delMes.length || destMes.length ? '' : `<p class="sub cont-sin">No hay ${esCont ? 'contenidos' : 'actividades'} en ${MESES[mes.getMonth()]} con estos filtros</p>`}
     <div class="cal">${DIAS.map((d) => `<div class="cal-dia-nombre">${d}</div>`).join('')}${celdas.join('')}</div>
+    ${esCont ? navAbajo(iso(new Date(anio, mes.getMonth() - 1, 1)), iso(new Date(anio, mes.getMonth() + 1, 1)), 'data-ir-mes') : ''}
   </section>`;
 }
 
@@ -1541,7 +1550,8 @@ async function vistaMunicipales(v, sub) {
         return `<button class="cont-mes ${x === f.mes ? 'activo' : ''}" data-ir="${x}" aria-pressed="${x === f.mes}" aria-label="${cap(m)}: ${nPub(porMes[i])}" ${x > mesDe(0) ? 'disabled' : ''}><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`;
       }).join('')}</div>
       ${lista.length ? '' : `<p class="sub cont-sin">No hay publicaciones registradas en ${MESES[mes.getMonth()]}</p>`}
-      ${muniCalendario(porDia, mes, todos)}`;
+      ${muniCalendario(porDia, mes, todos)}
+      ${navAbajo(mover(-1), mover(1), 'data-ir')}`;
   } else if (f.ver === 'anio') {
     const meses = MESES.map((_, i) => new Date(anio, i, 1)).filter((m) => lista.some((c) => c.fecha.startsWith(iso(m).slice(0, 7))));
     cuerpo = `
@@ -1593,7 +1603,7 @@ async function vistaMunicipales(v, sub) {
     const ir = e.target.closest('[data-ir]')?.dataset.ir;
     if (ir) {
       if (enMes) f.mes = ir; else f.anio = Number(ir);
-      return router();
+      return e.target.closest('[data-abajo]') ? router().then(alInicioMes) : router();
     }
     const act = e.target.closest('[data-act-dia]');
     if (act) return actualizarDia(unidad.id, act.dataset.actDia);
@@ -1896,10 +1906,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
   if (enCal || enDest) $('#hist-res').addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
+      const abajo = 'abajo' in ir.dataset;
       f.mes = ir.dataset.irMes;
-      if (f.mes.slice(0, 4) !== anioCal) return router();
+      if (f.mes.slice(0, 4) !== anioCal) return abajo ? router().then(alInicioMes) : router();
       pintar();
-      return $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus();
+      $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus({ preventScroll: abajo });
+      if (abajo) alInicioMes();
+      return;
     }
     const act = e.target.closest('[data-act-dia]');
     if (act) return actualizarDia('contenidos', act.dataset.actDia);
