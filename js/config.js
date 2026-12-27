@@ -42,6 +42,8 @@ export const CONFIG = {
     { id: 'biblioteca',    nombre: 'Linares Biblioteca',    color: '#934217' },
     { id: 'veterinaria',   nombre: 'Linares Veterinaria',   color: '#215EAA', color2: '#B7CE02' },
   ],
+  // Subpestaña que reúne las publicaciones de todas las unidades. No es una unidad: no va en la base de datos.
+  MUNICIPALES_TODOS: { id: 'todos', nombre: 'Todos', color: '#0069B3' },
   MUNICIPALES_DESDE: 2025, // primer año cargado
   // Redes del Alcalde: color con que se identifican sus contenidos junto a los de las unidades.
   RED_ALCALDE: { nombre: 'Mario Meza', color: '#0069B3' },
