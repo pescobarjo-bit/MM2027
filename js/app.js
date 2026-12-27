@@ -1109,13 +1109,14 @@ function calendarioMes(lista, mes, tipo, destacados = []) {
     const del = porDia.get(f) || [];
     const dest = destMes.filter((c) => c.fecha === f);
     const fer = feriadoDe(f);
+    const turno = esCont ? turnoDe(f) : null; // en Contenidos, el fondo del día es el color de quien está de turno
     // Si sobra uno solo, se muestra en vez de "Ver 1 más".
     const max = del.length <= CONT_MAX + 1 ? del.length : CONT_MAX;
     const maxDest = dest.length <= CONT_MAX + 1 ? dest.length : CONT_MAX;
     const resto = del.length - max + dest.length - maxDest;
     return `
-    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length || dest.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}${dest.length ? ` y ${cuantos(dest.length, 'contenido destacado', 'contenidos destacados')}` : ''}">${d.getDate()}</button>${feriadoCab(fer)}${esCont ? botonActDia(f) : ''}</div>
+    <div class="cont-dia ${fer ? 'es-feriado' : ''} ${turno ? `con-turno turno-${turno.color}` : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length || dest.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
+      <div class="cal-cab"><button class="cal-num" data-ver-dia ${turno ? `title="De turno: ${esc(turno.nombre)}"` : ''} aria-label="${esc(fechaLarga(f))}${turno ? `, de turno ${esc(turno.nombre)}` : ''}: ${nDe(tipo, del.length)}${dest.length ? ` y ${cuantos(dest.length, 'contenido destacado', 'contenidos destacados')}` : ''}">${d.getDate()}</button>${feriadoCab(fer)}${esCont ? botonActDia(f) : ''}</div>
       <div class="cont-lista">${del.slice(0, max).map(item).join('')}${dest.slice(0, maxDest).map(destFicha).join('')}
         ${resto ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${resto} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
@@ -1736,6 +1737,8 @@ async function vistaHistorico(v, tipo = 'actividad') {
     // Si fallan, el calendario de Actividades se muestra igual.
     !esCont && enCal ? state.db.listarMunicipales({ desde: rango.desde, hasta: rango.hasta, destacados: true })
       .catch((e) => { toast(`No se pudieron leer los destacados municipales. ${e.message}`, 'error'); return []; }) : [],
+    // Sin los turnos, el calendario de Contenidos se muestra igual, sin color.
+    esCont && enCal ? cargarTurnos(rango.desde, rango.hasta) : null,
   ]);
   const todas = todasTipos.filter((a) => a.tipo === tipo && (!enDest || a.destacado));
   cachear(todas);
