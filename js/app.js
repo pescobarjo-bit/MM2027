@@ -1323,6 +1323,10 @@ const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó t
 
 // Colores de la unidad como variables CSS.
 const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'}`;
+// En «Todos», cada publicación lleva el fondo del color de su unidad y el nombre sobre la imagen.
+const muniUnidad = (c) => CONFIG.MUNICIPALES.find((u) => u.id === c.unidad);
+const muniFondo = (todos, c) => (todos ? `style="${destColor(muniUnidad(c))}"` : '');
+const muniDe = (todos, c) => (todos ? `<span class="muni-de">${esc(muniUnidad(c).nombre.replace(/^Linares /, ''))}</span>` : '');
 const muniImagen = (c) => (c.miniatura
   ? `<img class="mini" src="${esc(state.db.urlMiniatura(c.miniatura))}" alt="" loading="lazy">`
   : `<span class="mini mini-vacia">${icono('contenido')}</span>`);
@@ -1330,17 +1334,18 @@ const muniCheck = (c) => `<label class="muni-check"><input type="checkbox" data-
 const muniEnlace = (c, texto) => `<a href="${esc(c.enlace)}" target="_blank" rel="noopener" aria-label="Ver la publicación en Facebook">${logoRed('Facebook')} ${texto}</a>`;
 
 // Ficha pequeña de una publicación, para el calendario y para los destacados.
-const muniFicha = (c, conFecha = false) => `
-  <article class="muni-item ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}">
+const muniFicha = (c, todos, conFecha = false) => `
+  <article class="muni-item ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniFondo(todos, c)}>
     <button type="button" class="muni-abrir" data-ver-muni="${esc(c.id)}">
-      <span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>
+      <span class="muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</span>
       ${conFecha ? `<span class="muni-fecha">${fechaCorta(c.fecha)}</span>` : ''}
       <span class="muni-copy">${esc(c.copy || 'Publicación sin texto')}</span>
     </button>
     <div class="muni-pie">${muniEnlace(c, 'Ver enlace')}${muniCheck(c)}</div>
   </article>`;
 
-function muniCalendario(porDia, mes) {
+// En «Todos» se ven todas las publicaciones de cada día, sin «Ver más».
+function muniCalendario(porDia, mes, todos) {
   const hISO = iso(hoy());
   const fin = sumar(lunes(new Date(mes.getFullYear(), mes.getMonth() + 1, 0)), 6);
   const celdas = [];
@@ -1349,11 +1354,11 @@ function muniCalendario(porDia, mes) {
     const f = iso(d);
     const del = porDia.get(f) || [];
     const fer = feriadoDe(f);
-    const visibles = del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
+    const visibles = todos || del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
     celdas.push(`
     <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-muni="${f}">
       <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nPub(del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
-      <div class="cont-lista">${visibles.map((c) => muniFicha(c)).join('')}
+      <div class="cont-lista">${visibles.map((c) => muniFicha(c, todos)).join('')}
         ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
     </div>`);
@@ -1388,17 +1393,18 @@ const destacarContenido = (caja) => destacar(caja, state.cache.get(caja.dataset.
 
 // Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
 function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
+  const todos = unidad === CONFIG.MUNICIPALES_TODOS;
   abrirModal({
-    titulo: `${unidad.nombre} · ${fechaLarga(fecha)}`,
+    titulo: `${todos ? 'Todas las unidades' : unidad.nombre} · ${fechaLarga(fecha)}`,
     soloLectura: true,
     cuerpo: lista.length ? lista.map((c) => `
-      <article class="dia-cont muni-dia ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}">
+      <article class="dia-cont muni-dia ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniFondo(todos, c)}>
         <div class="dia-cuerpo">
           <div class="dia-info">
             <div class="item-meta">${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
             <p class="dia-texto">${esc(c.copy || 'Publicación sin texto')}</p>
           </div>
-          <div class="dia-mini" data-mini-muni="${esc(c.id)}">${muniImagen(c)}</div>
+          <div class="dia-mini muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</div>
         </div>
         <div class="dia-acciones">${muniEnlace(c, 'Ver en Facebook').replace('<a ', '<a class="btn btn-sec" ')}${muniCheck(c)}</div>
       </article>`).join('') : vacio('Sin publicaciones este día'),
@@ -1414,8 +1420,12 @@ function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
 
 // Copia las imágenes que falten en un mes. Se intenta una vez por visita y solo si puede editar.
 async function completarMuni(unidad, mes, porId) {
+  if (unidad === CONFIG.MUNICIPALES_TODOS) {
+    for (const u of CONFIG.MUNICIPALES) await completarMuni(u, mes, porId);
+    return;
+  }
   const clave = `${unidad.id}|${mes}`;
-  if (!puedeEditar() || muniBuscadas.has(clave) || ![...porId.values()].some((c) => c.miniatura === null)) return;
+  if (!puedeEditar() || muniBuscadas.has(clave) || ![...porId.values()].some((c) => c.unidad === unidad.id && c.miniatura === null)) return;
   muniBuscadas.add(clave);
   const [y, m] = mes.split('-').map(Number);
   const omitir = [];
@@ -1446,28 +1456,46 @@ function pintarActMuni(clave) {
 }
 
 // Botón "Actualizar mes": trae de Facebook lo publicado en el mes que se está viendo.
+// En «Todos» va unidad por unidad: si una falla, sigue con las demás y al final dice cuáles faltaron.
 async function actualizarMuni(unidad, mes, clave) {
   if (actMuni.activa || !puedeEditar()) return;
   const ult = iso(new Date(mes.getFullYear(), mes.getMonth() + 1, 0));
   const hasta = ult < iso(hoy()) ? ult : iso(hoy());
   Object.assign(actMuni, { activa: true, clave, error: false, texto: `Buscando en Facebook lo publicado en ${nombreMes(mes).toLowerCase()}. Puede tardar un par de minutos: no cierres ni recargues la página.` });
   pintarActMuni(clave);
-  try {
-    const r = await state.db.actualizarMunicipales({ unidad: unidad.id, desde: iso(mes), hasta });
-    actMuni.texto = r.nuevos ? `${nPub(r.nuevos)} ${r.nuevos === 1 ? 'agregada' : 'agregadas'}.` : 'Todo está al día: no hay publicaciones nuevas en este mes.';
-    muniBuscadas.delete(clave);
-  } catch (e) {
-    Object.assign(actMuni, { error: true, texto: `No se pudo actualizar. ${e.message} Presiona Actualizar mes para intentarlo de nuevo.` });
+  const unidades = unidad === CONFIG.MUNICIPALES_TODOS ? CONFIG.MUNICIPALES : [unidad];
+  const espera = actMuni.texto;
+  const fallas = [];
+  let nuevos = 0;
+  for (const [i, u] of unidades.entries()) {
+    if (unidades.length > 1) {
+      actMuni.texto = `${u.nombre} (${i + 1} de ${unidades.length}). ${espera}`;
+      pintarActMuni($('#act-muni')?.dataset.clave);
+    }
+    try {
+      nuevos += (await state.db.actualizarMunicipales({ unidad: u.id, desde: iso(mes), hasta })).nuevos;
+      muniBuscadas.delete(`${u.id}|${iso(mes).slice(0, 7)}`);
+    } catch (e) {
+      fallas.push({ nombre: u.nombre, mensaje: e.message });
+    }
   }
+  const agregadas = nuevos ? `${nPub(nuevos)} ${nuevos === 1 ? 'agregada' : 'agregadas'}.` : '';
+  if (fallas.length) {
+    const quienes = unidades.length > 1 ? ` ${fallas.map((x) => x.nombre).join(', ')}` : '';
+    Object.assign(actMuni, { error: true, texto: `${agregadas} No se pudo actualizar${quienes}. ${fallas[0].mensaje} Presiona Actualizar mes para intentarlo de nuevo.`.trim() });
+  } else actMuni.texto = agregadas || 'Todo está al día: no hay publicaciones nuevas en este mes.';
   actMuni.activa = false;
   const aqui = $('#act-muni')?.dataset.clave === clave;
-  if (aqui && !actMuni.error && $('#modal').hidden) await router();
+  if (aqui && (nuevos || !actMuni.error) && $('#modal').hidden) await router();
   else pintarActMuni($('#act-muni')?.dataset.clave);
   if (!aqui) toast(`${unidad.nombre}, ${nombreMes(mes).toLowerCase()}: ${actMuni.texto}`, actMuni.error ? 'error' : 'ok');
 }
 
 async function vistaMunicipales(v, sub) {
-  const unidad = CONFIG.MUNICIPALES.find((u) => u.id === sub) || CONFIG.MUNICIPALES[0];
+  const pestanas = [CONFIG.MUNICIPALES_TODOS, ...CONFIG.MUNICIPALES];
+  const unidad = pestanas.find((u) => u.id === sub) || CONFIG.MUNICIPALES[0];
+  const todos = unidad === CONFIG.MUNICIPALES_TODOS;
+  const deUnidad = todos ? undefined : unidad.id; // sin unidad, se leen todas
   const f = state.muni;
   const h = hoy();
   const mesDe = (n) => iso(new Date(h.getFullYear(), h.getMonth() + n, 1));
@@ -1481,11 +1509,11 @@ async function vistaMunicipales(v, sub) {
 
   const [lista, fechas] = await Promise.all([
     state.db.listarMunicipales({
-      unidad: unidad.id,
+      unidad: deUnidad,
       ...(enMes ? { desde: f.mes, hasta: finMes } : f.ver === 'anio' ? { desde: `${anio}-01-01`, hasta: `${anio}-12-31` } : { destacados: true }),
     }),
     // Solo para contar las publicaciones de cada mes del año.
-    enMes ? state.db.listarMunicipales({ unidad: unidad.id, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, soloFechas: true }) : [],
+    enMes ? state.db.listarMunicipales({ unidad: deUnidad, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, soloFechas: true }) : [],
   ]);
   const porId = new Map(lista.map((c) => [c.id, c]));
   const porDia = new Map();
@@ -1512,13 +1540,13 @@ async function vistaMunicipales(v, sub) {
         return `<button class="cont-mes ${x === f.mes ? 'activo' : ''}" data-ir="${x}" aria-pressed="${x === f.mes}" aria-label="${cap(m)}: ${nPub(porMes[i])}" ${x > mesDe(0) ? 'disabled' : ''}><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`;
       }).join('')}</div>
       ${lista.length ? '' : `<p class="sub cont-sin">No hay publicaciones registradas en ${MESES[mes.getMonth()]}</p>`}
-      ${muniCalendario(porDia, mes)}`;
+      ${muniCalendario(porDia, mes, todos)}`;
   } else if (f.ver === 'anio') {
     const meses = MESES.map((_, i) => new Date(anio, i, 1)).filter((m) => lista.some((c) => c.fecha.startsWith(iso(m).slice(0, 7))));
     cuerpo = `
       <div class="cont-cab">${nav(anio > CONFIG.MUNICIPALES_DESDE ? anio - 1 : '', anio < h.getFullYear() ? anio + 1 : '', anio)}
         <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
-      ${meses.map((m) => `<section class="muni-mes"><h2>${nombreMes(m)}</h2>${muniCalendario(porDia, m)}</section>`).join('')
+      ${meses.map((m) => `<section class="muni-mes"><h2>${nombreMes(m)}</h2>${muniCalendario(porDia, m, todos)}</section>`).join('')
         || vacio(`No hay publicaciones registradas en ${anio}`)}`;
   } else {
     // Lo más reciente primero, agrupado por mes.
@@ -1527,7 +1555,7 @@ async function vistaMunicipales(v, sub) {
     cuerpo = `
       <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
       ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
-        <div class="muni-grilla">${del.map((c) => muniFicha(c, true)).join('')}</div></section>`).join('')
+        <div class="muni-grilla">${del.map((c) => muniFicha(c, todos, true)).join('')}</div></section>`).join('')
         || vacio('Aún no hay contenidos destacados. Marca la casilla «Destacado» de una publicación para verla aquí')}`;
   }
 
@@ -1536,7 +1564,7 @@ async function vistaMunicipales(v, sub) {
     <div><h1>Contenidos Municipales</h1><p class="sub">Publicaciones de Facebook de cada unidad municipal desde ${CONFIG.MUNICIPALES_DESDE}</p></div>
     <div class="cab-acciones">${enMes && puedeEditar() ? '<button class="btn btn-verde" id="btn-act-muni" title="Traer de Facebook lo publicado en el mes que estás viendo">Actualizar mes</button>' : ''}</div>
   </header>
-  <div class="tabs" role="navigation" aria-label="Unidad municipal">${CONFIG.MUNICIPALES.map((u) =>
+  <div class="tabs" role="navigation" aria-label="Unidad municipal">${pestanas.map((u) =>
     `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`).join('')}</div>
   <div class="tabs" role="group" aria-label="Filtro">${Object.entries(FILTROS_MUNI).map(([k, t]) =>
     `<button class="tab ${activo === k ? 'activo' : ''}" data-filtro-muni="${k}" aria-pressed="${activo === k}">${t}</button>`).join('')}</div>
