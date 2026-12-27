@@ -254,6 +254,7 @@ const ICONOS = {
   subir: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
   abrir: '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
   prensa: '<path d="M15 18h-5"/><path d="M18 14h-8"/><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2"/><rect width="8" height="4" x="10" y="6" rx="1"/>',
+  actualizar: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
 };
 const icono = (n) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONOS[n]}</svg>`;
@@ -1114,7 +1115,7 @@ function calendarioMes(lista, mes, tipo, destacados = []) {
     const resto = del.length - max + dest.length - maxDest;
     return `
     <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length || dest.length ? 'con-contenido' : ''}" data-dia-cont="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}${dest.length ? ` y ${cuantos(dest.length, 'contenido destacado', 'contenidos destacados')}` : ''}">${d.getDate()}</button>${feriadoCab(fer)}</div>
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nDe(tipo, del.length)}${dest.length ? ` y ${cuantos(dest.length, 'contenido destacado', 'contenidos destacados')}` : ''}">${d.getDate()}</button>${feriadoCab(fer)}${esCont ? botonActDia(f) : ''}</div>
       <div class="cont-lista">${del.slice(0, max).map(item).join('')}${dest.slice(0, maxDest).map(destFicha).join('')}
         ${resto ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${resto} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
@@ -1155,17 +1156,25 @@ function miniaturaHTML(a) {
     ? `<a href="${esc(enlace.url)}" target="_blank" rel="noopener" aria-label="Ver publicación: ${esc(a.titulo)}">${img}</a>` : img;
 }
 
-// Trae las miniaturas que falten en un mes ("YYYY-MM"). Se intenta una vez por visita y solo si puede editar.
+// Trae las miniaturas que falten entre dos fechas: un mes, al abrirlo (una vez por visita), o el día recién actualizado.
 const mesesBuscados = new Set();
-async function completarMiniaturas(mes, lista) {
-  const falta = lista.some((a) => a.fecha.startsWith(mes) && a.miniatura === null && (a.enlace_facebook || a.enlace_instagram));
-  if (!puedeEditar() || !falta || mesesBuscados.has(mes)) return;
-  mesesBuscados.add(mes);
+function completarMes(mes, lista) {
+  if (mesesBuscados.has(mes)) return;
   const [y, m] = mes.split('-').map(Number);
+  if (completarMiniaturas(`${mes}-01`, iso(new Date(y, m, 0)), lista)) mesesBuscados.add(mes);
+}
+// Solo si puede editar. Devuelve false si no hay nada que buscar.
+function completarMiniaturas(desde, hasta, lista) {
+  const falta = lista.some((a) => a.tipo === 'contenido' && a.fecha >= desde && a.fecha <= hasta && a.miniatura === null && (a.enlace_facebook || a.enlace_instagram));
+  if (!puedeEditar() || !falta) return false;
+  buscarMiniaturas(desde, hasta);
+  return true;
+}
+async function buscarMiniaturas(desde, hasta) {
   const omitir = [];
   try {
     for (let pendientes = 1; pendientes > 0;) {
-      const res = await state.db.buscarMiniaturas({ desde: `${mes}-01`, hasta: iso(new Date(y, m, 0)), omitir });
+      const res = await state.db.buscarMiniaturas({ desde, hasta, omitir });
       omitir.push(...res.fallidos);
       pendientes = res.pendientes;
       for (const [id, archivo] of Object.entries(res.miniaturas)) {
@@ -1184,73 +1193,115 @@ async function completarMiniaturas(mes, lista) {
   }
 }
 
-// Botón "Actualizar" de Contenidos: trae desde Facebook e Instagram lo publicado en los últimos 7 días,
-// contando hoy. Sigue aunque se cambie de sección. En la ventana de un día hace lo mismo solo con ese día.
-const DIAS_ACTUALIZAR = 7;
-// "dia": fecha que se actualiza desde su ventana; vacío = últimos días.
-const actualizacion = { activa: false, dia: '', resultado: null, error: '' };
+// Botón "Actualizar" de cada día, en Contenidos Mario Meza y en Contenidos Municipales: trae de las redes solo lo
+// publicado ese día. Está en el calendario y en la ventana del día. Sigue aunque se cambie de sección.
+// "seccion": 'contenidos' o el id de la unidad municipal ('todos' incluido).
+const actualizacion = { activa: false, seccion: '', dia: '', texto: '', detalle: '', error: false };
 let mostrarDia = null; // vuelve a abrir la ventana de un día con los datos ya leídos por la vista
 const cuantos = (x, uno, varios) => `${x} ${x === 1 ? uno : varios}`;
-const resumenActualizacion = (r) => (r.nuevos || r.completados
-  ? `${cuantos(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${cuantos(r.completados, 'completado', 'completados')}.` : 'todo está al día.');
+const SIN_NUEVOS = 'Todo está al día.';
+
+// Botón pequeño en el día del calendario. Un día futuro aún no tiene publicaciones en las redes.
+const botonActDia = (dia) => (puedeEditar() && dia <= iso(hoy())
+  ? `<button type="button" class="act-btn" data-act-dia="${dia}" title="Actualizar este día" aria-label="Actualizar el ${esc(fechaLarga(dia).toLowerCase())}">${icono('actualizar')}</button>` : '');
+const botonActVentana = (dia, redes) => `
+  <button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en ${redes}">Actualizar</button>
+  <div class="act-resultado act-dia" id="act-dia" data-fecha="${dia}" role="status" hidden></div>`;
 
 function pintarActualizacion() {
-  const { activa, dia, resultado: r, error } = actualizacion;
-  $$('#btn-actualizar, #btn-actualizar-dia').forEach((btn) => {
-    btn.disabled = activa;
-    btn.textContent = activa ? 'Actualizando' : 'Actualizar';
-  });
-  // El aviso va donde se presionó el botón: la página o la ventana de ese día.
+  const { activa, seccion, dia, texto, detalle, error } = actualizacion;
+  const cajaPagina = $('#act-resultado');
   const cajaDia = $('#act-dia');
-  [$('#act-resultado'), cajaDia].forEach((x) => { if (x) x.hidden = true; });
-  const caja = dia ? (cajaDia?.dataset.fecha === dia ? cajaDia : null) : $('#act-resultado');
+  const aqui = cajaPagina?.dataset.seccion === seccion;
+  $$('[data-act-dia]').forEach((b) => {
+    b.disabled = activa;
+    b.classList.toggle('activa', activa && aqui && b.dataset.actDia === dia);
+  });
+  const btn = $('#btn-actualizar-dia');
+  if (btn) { btn.disabled = activa; btn.textContent = activa ? 'Actualizando' : 'Actualizar'; }
+  [cajaPagina, cajaDia].forEach((x) => { if (x) x.hidden = true; });
+  if (!aqui || !texto) return;
+  // Con una ventana abierta, el aviso va en ella solo si es la de ese día.
+  const caja = cajaDia ? (cajaDia.dataset.fecha === dia ? cajaDia : null) : cajaPagina;
   if (!caja) return;
-  caja.hidden = !activa && !r && !error;
-  if (activa) {
-    caja.innerHTML = `<p>Buscando publicaciones de ${dia ? 'este día' : `los últimos ${DIAS_ACTUALIZAR} días`} en Facebook e Instagram. Puede tardar un par de minutos: no cierres ni recargues la página.</p>`;
-    return;
-  }
-  if (error) {
-    caja.innerHTML = `<p class="act-falla">No se pudo actualizar. ${esc(error)} Presiona Actualizar para intentarlo de nuevo.</p>`;
-    return;
-  }
-  if (!r) return;
-  caja.innerHTML = `
-    <p><b>${dia ? fechaCorta(dia) : `Últimos ${DIAS_ACTUALIZAR} días`}: ${resumenActualizacion(r)}</b></p>
-    ${r.dudosos.length ? `<details><summary>${cuantos(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
-      <ul>${r.dudosos.map((x) => `<li>${fechaCorta(x.fecha)} · <a href="${esc(x.enlace)}" target="_blank" rel="noopener">${esc(x.titulo)}</a></li>`).join('')}</ul></details>` : ''}`;
+  caja.hidden = false;
+  caja.innerHTML = `<p class="${error ? 'act-falla' : ''}">${activa ? '' : `<b>${fechaCorta(dia)}:</b> `}${esc(texto)}</p>${detalle}`;
 }
 
-async function actualizarContenidos(dia = '') {
-  if (actualizacion.activa || !puedeEditarTipo('contenido')) return;
-  Object.assign(actualizacion, { activa: true, dia, resultado: null, error: '' });
+// El aviso de una actualización anterior no se repite al abrir un día.
+function olvidarActualizacion() {
+  if (!actualizacion.activa) Object.assign(actualizacion, { seccion: '', dia: '', texto: '', detalle: '', error: false });
   pintarActualizacion();
-  const hasta = iso(hoy());
+}
+
+// Facebook e Instagram del Alcalde.
+async function leerDiaAlcalde(dia) {
+  const r = await state.db.actualizarContenidos({ desde: dia, hasta: dia });
+  return {
+    texto: r.nuevos || r.completados
+      ? `${cuantos(r.nuevos, 'contenido nuevo', 'contenidos nuevos')} y ${cuantos(r.completados, 'completado', 'completados')}.` : SIN_NUEVOS,
+    detalle: r.dudosos.length ? `<details><summary>${cuantos(r.dudosos.length, 'publicación sin agregar porque podría estar', 'publicaciones sin agregar porque podrían estar')} con otro título</summary>
+      <ul>${r.dudosos.map((x) => `<li>${fechaCorta(x.fecha)} · <a href="${esc(x.enlace)}" target="_blank" rel="noopener">${esc(x.titulo)}</a></li>`).join('')}</ul></details>` : '',
+  };
+}
+
+// Facebook de una unidad municipal o, en «Todos», de todas: van de a tres y, si una falla, siguen las demás.
+const MUNI_A_LA_VEZ = 3;
+async function leerDiaMuni(seccion, dia) {
+  const unidades = CONFIG.MUNICIPALES.filter((u) => seccion === CONFIG.MUNICIPALES_TODOS.id || u.id === seccion);
+  const fallas = [];
+  let nuevos = 0;
+  for (let i = 0; i < unidades.length; i += MUNI_A_LA_VEZ) {
+    await Promise.all(unidades.slice(i, i + MUNI_A_LA_VEZ).map(async (u) => {
+      try {
+        const r = await state.db.actualizarMunicipales({ unidad: u.id, desde: dia, hasta: dia });
+        nuevos += r.nuevos;
+        if (r.nuevos) muniBuscadas.delete(`${u.id}|${dia.slice(0, 7)}`); // las nuevas aún no tienen imagen
+      } catch (e) {
+        fallas.push({ nombre: u.nombre, mensaje: e.message });
+      }
+    }));
+  }
+  const agregadas = nuevos ? `${nPub(nuevos)} ${nuevos === 1 ? 'agregada' : 'agregadas'}.` : '';
+  if (!fallas.length) return { texto: agregadas || SIN_NUEVOS };
+  const quienes = unidades.length > 1 ? ` ${fallas.map((x) => x.nombre).join(', ')}` : '';
+  return { error: true, texto: `${agregadas} No se pudo actualizar${quienes}. ${fallas[0].mensaje} Presiona Actualizar para intentarlo de nuevo.`.trim() };
+}
+
+async function actualizarDia(seccion, dia) {
+  if (actualizacion.activa || !puedeEditar()) return;
+  const esCont = seccion === 'contenidos';
+  Object.assign(actualizacion, { activa: true, seccion, dia, detalle: '', error: false,
+    texto: `Buscando lo publicado el ${fechaCorta(dia)} en ${esCont ? 'Facebook e Instagram' : 'Facebook'}. Puede tardar un poco: no cierres ni recargues la página.` });
+  pintarActualizacion();
+  let r;
   try {
-    // Un día futuro aún no tiene publicaciones en las redes: solo se vuelven a leer los contenidos registrados.
-    const r = dia > hasta ? { nuevos: 0, completados: 0, dudosos: [] }
-      : await state.db.actualizarContenidos(dia ? { desde: dia, hasta: dia } : { desde: iso(sumar(hoy(), 1 - DIAS_ACTUALIZAR)), hasta });
-    r.dudosos.sort((a, b) => b.fecha.localeCompare(a.fecha));
-    actualizacion.resultado = r;
-    mesesBuscados.clear(); // las publicaciones nuevas aún no tienen imagen
+    // En un día futuro solo se vuelven a leer los contenidos registrados.
+    r = dia > iso(hoy()) ? { texto: SIN_NUEVOS } : esCont ? await leerDiaAlcalde(dia) : await leerDiaMuni(seccion, dia);
   } catch (e) {
-    actualizacion.error = e.message;
+    r = { error: true, texto: `No se pudo actualizar. ${e.message} Presiona Actualizar para intentarlo de nuevo.` };
   }
-  actualizacion.activa = false;
-  const { resultado, error } = actualizacion;
-  const diaAbierto = () => Boolean(dia) && $('#act-dia')?.dataset.fecha === dia;
-  if (dia && !diaAbierto()) {
-    if (error) toast(`No se pudo actualizar el ${fechaCorta(dia)}. ${error}`, 'error');
-    else toast(`${fechaCorta(dia)}: ${resumenActualizacion(resultado)}`);
+  Object.assign(actualizacion, r, { activa: false });
+  const aqui = () => $('#act-resultado')?.dataset.seccion === seccion;
+  const diaAbierto = () => aqui() && $('#act-dia')?.dataset.fecha === dia;
+  const enVentana = diaAbierto();
+  if (!enVentana) toast(`${fechaCorta(dia)}: ${actualizacion.texto}`, actualizacion.error ? 'error' : 'ok');
+  // Si hay otra ventana abierta no se redibuja, para no perder lo que se está escribiendo.
+  if (!aqui() || !($('#modal').hidden || enVentana)) {
+    if (esCont) mesesBuscados.delete(dia.slice(0, 7)); // las imágenes nuevas se buscan al volver a abrir el mes
+    pintarActualizacion();
+    return;
   }
-  // Si hay una ficha abierta no se redibuja, para no perder lo que se está escribiendo.
-  const redibujar = location.hash.startsWith('#/contenidos') && ($('#modal').hidden || (diaAbierto() && !error));
-  if (!redibujar) { pintarActualizacion(); return; }
+  if (esCont) mesesBuscados.add(dia.slice(0, 7)); // el mes no se vuelve a buscar: solo este día
+  const alto = window.scrollY;
   await router();
-  if (!diaAbierto() || !mostrarDia) return;
-  mostrarDia(dia);
-  $('#btn-actualizar-dia').focus();
-  $('#act-dia').scrollIntoView({ block: 'nearest' });
+  window.scrollTo(0, alto);
+  if (esCont) completarMiniaturas(dia, dia, [...state.cache.values()]);
+  if (enVentana && diaAbierto() && mostrarDia) {
+    mostrarDia(dia);
+    $('#btn-actualizar-dia')?.focus();
+    $('#act-dia')?.scrollIntoView({ block: 'nearest' });
+  } else if ($('#modal').hidden) $(`[data-act-dia="${dia}"]`)?.focus({ preventScroll: true });
 }
 
 // Ventana de lectura con las actividades o los contenidos (tipo) de un día. "elegido": id del que se presionó.
@@ -1291,12 +1342,11 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
       ${lista.length ? lista.map(ficha).join('') : vacio(`Sin ${esCont ? 'contenidos' : 'actividades'} este día`)}
       ${destacados.length ? `<h3 class="dest-tit">Contenidos destacados</h3>${destacados.map((c) => destDia(c, elegido)).join('')}` : ''}
       ${puede ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
-      ${puede && esCont ? `<button type="button" class="btn btn-verde btn-bloque" id="btn-actualizar-dia" title="Traer lo publicado este día en Facebook e Instagram">Actualizar</button>
-      <div class="act-resultado act-dia" id="act-dia" data-fecha="${fecha}" role="status" hidden></div>` : ''}`,
+      ${puede && esCont ? botonActVentana(fecha, 'Facebook e Instagram') : ''}`,
   });
   pintarActualizacion();
   const form = $('#modal-form');
-  $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarContenidos(fecha));
+  $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarDia('contenidos', fecha));
   // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
   $$('[data-destacar]', form).forEach((x) => { x.disabled = !puede; });
   form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
@@ -1321,7 +1371,6 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
 // ---------------------------------------------------------------------
 const FILTROS_MUNI = { mes: 'Este mes', mes_anterior: 'Mes anterior', anio: 'Todo el año', destacados: 'Destacados' };
 const nPub = (n) => `${nf(n)} ${n === 1 ? 'publicación' : 'publicaciones'}`;
-const actMuni = { activa: false, clave: '', texto: '', error: false }; // actualización en curso o última terminada
 const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó traer en esta visita
 
 // Colores de la unidad como variables CSS.
@@ -1360,7 +1409,7 @@ function muniCalendario(porDia, mes, todos) {
     const visibles = todos || del.length <= CONT_MAX + 1 ? del : del.slice(0, CONT_MAX);
     celdas.push(`
     <div class="cont-dia ${fer ? 'es-feriado' : ''} ${f === hISO ? 'es-hoy' : ''} ${del.length ? 'con-contenido' : ''}" data-dia-muni="${f}">
-      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nPub(del.length)}">${d.getDate()}</button>${feriadoCab(fer)}</div>
+      <div class="cal-cab"><button class="cal-num" data-ver-dia aria-label="${esc(fechaLarga(f))}: ${nPub(del.length)}">${d.getDate()}</button>${feriadoCab(fer)}${botonActDia(f)}</div>
       <div class="cont-lista">${visibles.map((c) => muniFicha(c, todos)).join('')}
         ${del.length > visibles.length ? `<button class="btn-link cont-mas" data-ver-dia>Ver ${del.length - visibles.length} más</button>` : ''}</div>
       ${del.length ? `<span class="cont-total" aria-hidden="true">${del.length}</span>` : ''}
@@ -1395,12 +1444,13 @@ const destacarMuni = (caja, porId) => destacar(caja, porId.get(caja.dataset.dest
 const destacarContenido = (caja) => destacar(caja, state.cache.get(caja.dataset.destacar), (id, x) => state.db.destacarContenido(id, x));
 
 // Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
-function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
+// "actualizable": con el botón que trae lo publicado ese día.
+function abrirDiaMuni(unidad, fecha, lista, porId, elegido, actualizable) {
   const todos = unidad === CONFIG.MUNICIPALES_TODOS;
   abrirModal({
     titulo: `${todos ? 'Todas las unidades' : unidad.nombre} · ${fechaLarga(fecha)}`,
     soloLectura: true,
-    cuerpo: lista.length ? lista.map((c) => `
+    cuerpo: (lista.length ? lista.map((c) => `
       <article class="dia-cont muni-dia ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniVars(todos, c)}>
         <div class="dia-cuerpo">
           <div class="dia-info">
@@ -1410,11 +1460,13 @@ function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
           <div class="dia-mini muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</div>
         </div>
         <div class="dia-acciones">${muniEnlace(c, 'Ver en Facebook').replace('<a ', '<a class="btn btn-sec" ')}${muniCheck(c)}</div>
-      </article>`).join('') : vacio('Sin publicaciones este día'),
+      </article>`).join('') : vacio('Sin publicaciones este día')) + (actualizable ? botonActVentana(fecha, 'Facebook') : ''),
   });
   // La ventana de solo lectura desactiva todos los campos: la casilla sí se puede usar.
   const form = $('#modal-form');
   form.style.cssText = muniColor(unidad);
+  pintarActualizacion();
+  $('#btn-actualizar-dia')?.addEventListener('click', () => actualizarDia(unidad.id, fecha));
   $$('[data-destacar]', form).forEach((x) => { x.disabled = !puedeEditar(); });
   form.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarMuni(e.target, porId); });
   $('#modal .cerrar').focus();
@@ -1449,51 +1501,6 @@ async function completarMuni(unidad, mes, porId) {
   }
 }
 
-function pintarActMuni(clave) {
-  const btn = $('#btn-act-muni');
-  if (btn) { btn.disabled = actMuni.activa; btn.textContent = actMuni.activa ? 'Actualizando' : 'Actualizar mes'; }
-  const caja = $('#act-muni');
-  if (!caja) return;
-  caja.hidden = !actMuni.texto || actMuni.clave !== clave;
-  caja.innerHTML = `<p class="${actMuni.error ? 'act-falla' : ''}">${esc(actMuni.texto)}</p>`;
-}
-
-// Botón "Actualizar mes": trae de Facebook lo publicado en el mes que se está viendo.
-// En «Todos» va unidad por unidad: si una falla, sigue con las demás y al final dice cuáles faltaron.
-async function actualizarMuni(unidad, mes, clave) {
-  if (actMuni.activa || !puedeEditar()) return;
-  const ult = iso(new Date(mes.getFullYear(), mes.getMonth() + 1, 0));
-  const hasta = ult < iso(hoy()) ? ult : iso(hoy());
-  Object.assign(actMuni, { activa: true, clave, error: false, texto: `Buscando en Facebook lo publicado en ${nombreMes(mes).toLowerCase()}. Puede tardar un par de minutos: no cierres ni recargues la página.` });
-  pintarActMuni(clave);
-  const unidades = unidad === CONFIG.MUNICIPALES_TODOS ? CONFIG.MUNICIPALES : [unidad];
-  const espera = actMuni.texto;
-  const fallas = [];
-  let nuevos = 0;
-  for (const [i, u] of unidades.entries()) {
-    if (unidades.length > 1) {
-      actMuni.texto = `${u.nombre} (${i + 1} de ${unidades.length}). ${espera}`;
-      pintarActMuni($('#act-muni')?.dataset.clave);
-    }
-    try {
-      nuevos += (await state.db.actualizarMunicipales({ unidad: u.id, desde: iso(mes), hasta })).nuevos;
-      muniBuscadas.delete(`${u.id}|${iso(mes).slice(0, 7)}`);
-    } catch (e) {
-      fallas.push({ nombre: u.nombre, mensaje: e.message });
-    }
-  }
-  const agregadas = nuevos ? `${nPub(nuevos)} ${nuevos === 1 ? 'agregada' : 'agregadas'}.` : '';
-  if (fallas.length) {
-    const quienes = unidades.length > 1 ? ` ${fallas.map((x) => x.nombre).join(', ')}` : '';
-    Object.assign(actMuni, { error: true, texto: `${agregadas} No se pudo actualizar${quienes}. ${fallas[0].mensaje} Presiona Actualizar mes para intentarlo de nuevo.`.trim() });
-  } else actMuni.texto = agregadas || 'Todo está al día: no hay publicaciones nuevas en este mes.';
-  actMuni.activa = false;
-  const aqui = $('#act-muni')?.dataset.clave === clave;
-  if (aqui && (nuevos || !actMuni.error) && $('#modal').hidden) await router();
-  else pintarActMuni($('#act-muni')?.dataset.clave);
-  if (!aqui) toast(`${unidad.nombre}, ${nombreMes(mes).toLowerCase()}: ${actMuni.texto}`, actMuni.error ? 'error' : 'ok');
-}
-
 async function vistaMunicipales(v, sub) {
   const pestanas = [CONFIG.MUNICIPALES_TODOS, ...CONFIG.MUNICIPALES];
   const unidad = pestanas.find((u) => u.id === sub) || CONFIG.MUNICIPALES[0];
@@ -1522,7 +1529,6 @@ async function vistaMunicipales(v, sub) {
   const porDia = new Map();
   for (const c of lista) porDia.set(c.fecha, [...(porDia.get(c.fecha) || []), c]);
   const activo = enMes ? (f.mes === mesDe(0) ? 'mes' : f.mes === mesDe(-1) ? 'mes_anterior' : '') : f.ver;
-  const clave = `${unidad.id}|${f.mes.slice(0, 7)}`;
   const nav = (ant, sig, titulo, extra = '') => `
     <div class="cal-nav">
       <button class="btn btn-sec" data-ir="${ant}" aria-label="Anterior" ${ant ? '' : 'disabled'}>‹</button>
@@ -1565,20 +1571,22 @@ async function vistaMunicipales(v, sub) {
   v.innerHTML = `
   <header class="vista-cab">
     <div><h1>Contenidos Municipales</h1><p class="sub">Publicaciones de Facebook de cada unidad municipal desde ${CONFIG.MUNICIPALES_DESDE}</p></div>
-    <div class="cab-acciones">${enMes && puedeEditar() ? '<button class="btn btn-verde" id="btn-act-muni" title="Traer de Facebook lo publicado en el mes que estás viendo">Actualizar mes</button>' : ''}</div>
   </header>
   <div class="tabs" role="navigation" aria-label="Unidad municipal">${pestanas.map((u) =>
     `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`).join('')}</div>
   <div class="tabs" role="group" aria-label="Filtro">${Object.entries(FILTROS_MUNI).map(([k, t]) =>
     `<button class="tab ${activo === k ? 'activo' : ''}" data-filtro-muni="${k}" aria-pressed="${activo === k}">${t}</button>`).join('')}</div>
-  <div class="act-resultado" id="act-muni" data-clave="${enMes ? clave : ''}" role="status" hidden></div>
+  <div class="act-resultado" id="act-resultado" data-seccion="${unidad.id}" role="status" hidden></div>
   <div id="muni-res" style="${muniColor(unidad)}">${cuerpo}</div>`;
 
-  if (enMes) {
-    pintarActMuni(clave);
-    $('#btn-act-muni')?.addEventListener('click', () => actualizarMuni(unidad, mes, clave));
-    completarMuni(unidad, f.mes.slice(0, 7), porId);
-  }
+  pintarActualizacion();
+  if (enMes) completarMuni(unidad, f.mes.slice(0, 7), porId);
+  // En «Todo el año» solo se buscan las imágenes del mes que se acaba de actualizar.
+  else if (f.ver === 'anio' && actualizacion.seccion === unidad.id && actualizacion.dia.startsWith(`${anio}-`)) completarMuni(unidad, actualizacion.dia.slice(0, 7), porId);
+  mostrarDia = (fecha, id) => {
+    const delDia = f.ver === 'destacados' ? [porId.get(id)] : porDia.get(fecha) || [];
+    abrirDiaMuni(unidad, fecha, delDia, porId, id, puedeEditar() && f.ver !== 'destacados' && fecha <= iso(hoy()));
+  };
   $$('[data-filtro-muni]', v).forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.filtroMuni;
     f.ver = k === 'mes_anterior' ? 'mes' : k;
@@ -1595,12 +1603,14 @@ async function vistaMunicipales(v, sub) {
       if (enMes) f.mes = ir; else f.anio = Number(ir);
       return router();
     }
+    const act = e.target.closest('[data-act-dia]');
+    if (act) return actualizarDia(unidad.id, act.dataset.actDia);
     if (e.target.closest('a, label')) return;
     const id = e.target.closest('[data-muni]')?.dataset.muni;
     const fecha = e.target.closest('[data-dia-muni]')?.dataset.diaMuni || (id && porId.get(id).fecha);
     if (!fecha) return;
-    const delDia = f.ver === 'destacados' ? [porId.get(id)] : porDia.get(fecha) || [];
-    abrirDiaMuni(unidad, fecha, delDia, porId, id);
+    olvidarActualizacion();
+    mostrarDia(fecha, id);
   });
 }
 
@@ -1748,10 +1758,9 @@ async function vistaHistorico(v, tipo = 'actividad') {
     <div class="cab-acciones">
       ${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}
       ${puedeEditarTipo(tipo) ? `<button class="btn" data-nuevo="${iso(hoy())}" data-tipo="${tipo}">+ Registrar ${esCont ? 'contenido' : 'actividad'}</button>` : ''}
-      ${esCont && puedeEditarTipo(tipo) ? '<button class="btn btn-verde" id="btn-actualizar" title="Traer lo publicado en los últimos 7 días en Facebook e Instagram">Actualizar</button>' : ''}
     </div>
   </header>
-  ${esCont ? '<div class="act-resultado" id="act-resultado" role="status" hidden></div>' : ''}
+  ${esCont ? '<div class="act-resultado" id="act-resultado" data-seccion="contenidos" role="status" hidden></div>' : ''}
   ${tabsVista(tipo, f.vista)}
   ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
@@ -1768,10 +1777,6 @@ async function vistaHistorico(v, tipo = 'actividad') {
   </div>
   <div id="hist-res"></div>`;
 
-  if (esCont) {
-    pintarActualizacion();
-    $('#btn-actualizar')?.addEventListener('click', () => actualizarContenidos());
-  }
 
   const filtrar = () => {
     const q = f.q.trim().toLowerCase();
@@ -1810,7 +1815,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
     const res = filtrar();
     if (enCal) {
       $('#hist-res').innerHTML = calendarioMes(res, parse(f.mes), tipo, filtrarDest());
-      if (esCont) completarMiniaturas(f.mes.slice(0, 7), todas);
+      if (esCont) completarMes(f.mes.slice(0, 7), todas);
       return;
     }
     if (enDest) { $('#hist-res').innerHTML = contDestacados(res); return; }
@@ -1830,6 +1835,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
       </table></div>` : vacio(`No hay ${esCont ? 'contenidos con esos filtros' : 'actividades en este período con esos filtros'}.`)}`;
   };
   pintar();
+  if (esCont) pintarActualizacion();
 
   const enlazar = (id, campo, recargar = false) => {
     $(id)?.addEventListener(recargar ? 'change' : 'input', (e) => {
@@ -1854,12 +1860,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
       pintar();
       return $(`[data-foco="${ir.dataset.foco}"]`, v)?.focus();
     }
+    const act = e.target.closest('[data-act-dia]');
+    if (act) return actualizarDia('contenidos', act.dataset.actDia);
     if (e.target.closest('a, label')) return; // el enlace y la casilla no abren el día
     const id = e.target.closest('[data-cont]')?.dataset.cont;
     const dia = e.target.closest('[data-dia-cont]')?.dataset.diaCont || (id && state.cache.get(id).fecha);
     if (!dia) return;
-    // El aviso de una actualización anterior no se repite al volver a abrir un día.
-    if (actualizacion.dia && !actualizacion.activa) Object.assign(actualizacion, { dia: '', resultado: null, error: '' });
+    olvidarActualizacion();
     mostrarDia(dia, id);
   });
   $$('[data-periodo-act]', v).forEach((b) => b.addEventListener('click', () => { f.periodo = b.dataset.periodoAct; router(); }));
