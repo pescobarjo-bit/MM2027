@@ -656,9 +656,6 @@ a.tab.activo .muni-color { display: none; }
 .gantt-cab .gantt-cols > button:hover { background: var(--azul-claro); }
 .gantt-cols > .finde, .gantt-cab .gantt-cols > .finde { background: var(--fondo); }
 .gantt-cols > .feriado, .gantt-cab .gantt-cols > .feriado { background: var(--feriado); }
-/* En el año queda espacio después de diciembre, para que sus barras no se corten. */
-.anual .gantt-cols, .anual .gantt-pista { margin-right: 56px; }
-.anual .gantt-cols > :last-child { border-right: 1px solid var(--borde); }
 .gantt-cuerpo { position: relative; }
 .gantt-fondo { position: absolute; inset: 0 0 0 var(--gantt-nom); }
 .gantt-unidad { position: relative; margin: 0; border-top: 1px solid var(--borde); }
@@ -669,8 +666,7 @@ a.tab.activo .muni-color { display: none; }
 .gantt-fila:hover .gantt-nom { background: var(--fondo); }
 .gantt-fila:focus-visible { outline-offset: -2px; }
 .gantt-pista { position: relative; min-height: 36px; }
-.gantt-barra { position: absolute; top: 4px; height: 28px; padding: 0 8px; border-radius: 4px; background: var(--unidad); color: var(--dest-letra); font-size: 12px; font-weight: 500; line-height: 28px; white-space: nowrap; }
-.gantt-dia { padding: 0; }
+.gantt-barra { position: absolute; top: 4px; height: 28px; border-radius: 4px; text-align: center; background: var(--unidad); color: var(--dest-letra); font-size: 12px; font-weight: 500; line-height: 28px; white-space: nowrap; }
 @media (max-width: 800px) {
   .gantt { --gantt-nom: 136px; }
   .gantt-nom { padding: 8px; }
