@@ -1047,26 +1047,15 @@ function unirDestacados(contenidos, municipales) {
     }))),
   ];
 }
-// Letra (blanca u oscura) con mejor contraste sobre un color, según la fórmula WCAG.
-function letraSobre(color) {
-  const luz = (hex) => {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const oscura = '#1A1D23';
-  const l = luz(color);
-  return 1.05 / (l + 0.05) >= (l + 0.05) / (luz(oscura) + 0.05) ? '#FFFFFF' : oscura;
-}
-const destColor = (red) => `${muniColor(red)};--dest-letra:${letraSobre(red.color)}`;
 // Dos partes: el nombre de la red sobre blanco y el contenido sobre el color de la red.
 const destFicha = (c) => `
-  <button class="cont-item dest-item" data-cont="${esc(c.id)}" style="${destColor(c.red)}" title="${esc(`Destacado de ${c.red.nombre}: ${c.titulo}`)}">
+  <button class="cont-item dest-item" data-cont="${esc(c.id)}" style="${muniColor(c.red)}" title="${esc(`Destacado de ${c.red.nombre}: ${c.titulo}`)}">
     <span class="dest-red">${esc(c.red.nombre)}</span>
     <span class="dest-cuerpo"><span class="cont-titulo">${esc(c.titulo)}</span></span>
   </button>`;
 // Destacados de un día, en la ventana de Actividades.
 const destDia = (c, elegido) => `
-  <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${destColor(c.red)}">
+  <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${muniColor(c.red)}">
     <div class="dia-cuerpo">
       <div class="dia-info">
         <div class="item-meta"><span class="tag dest-tag">${esc(c.red.nombre)}</span>${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
@@ -1377,10 +1366,10 @@ const nPub = (n) => `${nf(n)} ${n === 1 ? 'publicación' : 'publicaciones'}`;
 const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó traer en esta visita
 
 // Colores de la unidad como variables CSS.
-const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'}`;
+const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'};--unidad-nombre:${u.letra || u.color}`;
 // En «Todos», cada publicación lleva sobre la imagen el nombre de su unidad, en un rectángulo de su color.
 const muniUnidad = (c) => CONFIG.MUNICIPALES.find((u) => u.id === c.unidad);
-const muniVars = (todos, c) => (todos ? `style="${destColor(muniUnidad(c))}"` : '');
+const muniVars = (todos, c) => (todos ? `style="${muniColor(muniUnidad(c))}"` : '');
 const muniDe = (todos, c) => (todos ? `<span class="muni-de">${esc(muniUnidad(c).nombre.replace(/^Linares /, ''))}</span>` : '');
 const muniImagen = (c) => (c.miniatura
   ? `<img class="mini" src="${esc(state.db.urlMiniatura(c.miniatura))}" alt="" loading="lazy">`
@@ -1666,7 +1655,7 @@ function ganttDest(lista, anio, mes) {
       <div class="gantt-cols gantt-fondo" style="${cols}" aria-hidden="true">${columnas.map((c) => `<span class="${c.clase}"></span>`).join('')}</div>
       ${[CONFIG.RED_ALCALDE, ...CONFIG.MUNICIPALES].map((u) => {
         const suyas = lista.filter((c) => c.red === u).sort((a, b) => `${a.fecha}${a.hora || ''}`.localeCompare(`${b.fecha}${b.hora || ''}`));
-        return suyas.length ? `<section style="${destColor(u)}">
+        return suyas.length ? `<section style="${muniColor(u)}">
           <h2 class="gantt-unidad"><span class="gantt-nom"><span class="tag dest-tag">${esc(u.nombre)}</span> <small>${suyas.length}</small></span></h2>
           ${suyas.map((c) => `<button type="button" class="gantt-fila" data-dest="${esc(c.id)}" title="${esc(`${fechaLarga(c.fecha)}. ${u.nombre}: ${c.titulo.slice(0, 200)}`)}">
             <span class="gantt-nom"><span>${esc(c.titulo)}</span></span><span class="gantt-pista">${barra(c)}</span>
@@ -1733,7 +1722,7 @@ async function vistaDestacadas(v) {
           const mesTxt = nombreMes(parse(c.fecha));
           const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="4">${mesTxt}</td></tr>` : '';
           mesActual = mesTxt;
-          return `${sep}<tr data-dest="${esc(c.id)}" style="${destColor(c.red)}">
+          return `${sep}<tr data-dest="${esc(c.id)}" style="${muniColor(c.red)}">
             <td class="nowrap">${fechaCorta(c.fecha)}${c.hora ? ` <small>${hora(c.hora)}</small>` : ''}</td>
             <td class="nowrap"><span class="tag dest-tag">${esc(c.red.nombre)}</span></td>
             <td><div class="dest-celda">${muniImagen(c)}<button type="button" class="dest-abrir">${esc(c.titulo)}</button></div></td>
