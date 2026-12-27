@@ -1053,7 +1053,7 @@ const destFicha = (c) => `
     <span class="dest-cuerpo"><span class="cont-titulo">${esc(c.titulo)}</span></span>
   </button>`;
 // Destacados de un día, en la ventana de Actividades.
-const destDia = (c, elegido) => `
+const destDia = (c, elegido, nombrar) => `
   <article class="dia-cont ${c.id === elegido ? 'elegido' : ''}" style="${muniColor(c.red)}">
     <div class="dia-cuerpo">
       <div class="dia-info">
@@ -1062,7 +1062,7 @@ const destDia = (c, elegido) => `
       </div>
       <div class="dia-mini">${muniImagen(c)}</div>
     </div>
-    <div class="dia-acciones">${c.enlaces.map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}</div>
+    <div class="dia-acciones">${c.enlaces.map((e) => `<a class="btn btn-sec" href="${esc(e.url)}" target="_blank" rel="noopener">${e.red === 'Enlace' ? 'Abrir enlace' : `${logoRed(e.red)} Ver en ${esc(e.red)}`}</a>`).join('')}${nombrar ? `<button type="button" class="btn-link" data-nombrar="${esc(c.id)}">Cambiar nombre</button>` : ''}</div>
   </article>`;
 
 // Flechas al final del calendario, con el nombre del mes al que llevan. ant y sig: primer día de ese mes, o '' si no hay.
@@ -1339,7 +1339,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
     cuerpo: `
       ${fer ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(fer))}</b></div>` : ''}
       ${lista.length ? lista.map(ficha).join('') : vacio(`Sin ${esCont ? 'contenidos' : 'actividades'} este día`)}
-      ${destacados.length ? `<h3 class="dest-tit">Contenidos destacados</h3>${destacados.map((c) => destDia(c, elegido)).join('')}` : ''}
+      ${destacados.length ? `<h3 class="dest-tit">Contenidos destacados</h3>${destacados.map((c) => destDia(c, elegido, puedeEditar())).join('')}` : ''}
       ${puede ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
       ${puede && esCont ? botonActVentana(fecha, 'Facebook e Instagram') : ''}`,
   });
@@ -1358,7 +1358,9 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
       return;
     }
     const b = e.target.closest('[data-abrir-ficha]');
+    const n = e.target.closest('[data-nombrar]');
     if (b) abrirActividad(state.cache.get(b.dataset.abrirFicha));
+    else if (n) abrirDestacada(destacados.find((c) => String(c.id) === n.dataset.nombrar));
     else if (e.target.closest('[data-nuevo-dia]')) abrirActividad(null, fecha, tipo);
   });
   $('#modal .cerrar').focus();
