@@ -641,3 +641,40 @@ a.tab.activo .muni-color { display: none; }
 @media (max-width: 800px) {
   .con-unidad .dia-mini .mini { width: 112px; height: 112px; }
 }
+
+/* ---------- Actividades destacadas: carta Gantt, con el color de cada unidad ---------- */
+.gantt { --gantt-nom: 280px; overflow-x: auto; margin-top: 8px; background: var(--blanco); border: 1px solid var(--borde); border-radius: var(--radio); }
+.gantt-int { min-width: calc(var(--gantt-nom) + 720px); }
+.gantt-cab, .gantt-fila { display: grid; grid-template-columns: var(--gantt-nom) minmax(0, 1fr); align-items: stretch; }
+.gantt-cab { border-bottom: 1px solid var(--borde); font-size: 13px; font-weight: 500; }
+.gantt-nom { position: sticky; left: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 12px; background: var(--blanco); border-right: 1px solid var(--borde); }
+.gantt-cols { display: grid; }
+.gantt-cols > * { min-width: 0; border: 0; border-left: 1px solid var(--borde); }
+.gantt-cols > :first-child { border-left: 0; }
+.gantt-cab .gantt-cols > * { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0; background: none; color: var(--texto-2); font: inherit; font-size: 12px; }
+.gantt-cab .gantt-cols > button { color: var(--azul); cursor: pointer; transition: background-color .15s var(--curva); }
+.gantt-cab .gantt-cols > button:hover { background: var(--azul-claro); }
+.gantt-cols > .finde, .gantt-cab .gantt-cols > .finde { background: var(--fondo); }
+.gantt-cols > .feriado, .gantt-cab .gantt-cols > .feriado { background: var(--feriado); }
+/* En el año queda espacio después de diciembre, para que sus barras no se corten. */
+.anual .gantt-cols, .anual .gantt-pista { margin-right: 104px; }
+.anual .gantt-cols > :last-child { border-right: 1px solid var(--borde); }
+.gantt-cuerpo { position: relative; }
+.gantt-fondo { position: absolute; inset: 0 0 0 var(--gantt-nom); }
+.gantt-unidad { position: relative; margin: 0; border-top: 1px solid var(--borde); }
+.gantt-cuerpo section:first-of-type .gantt-unidad { border-top: 0; }
+.gantt-unidad .gantt-nom { width: var(--gantt-nom); }
+.gantt-fila { position: relative; width: 100%; padding: 0; border: 0; border-top: 1px solid var(--borde); background: none; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.gantt-fila .gantt-nom > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gantt-fila:hover .gantt-nom { background: var(--fondo); }
+.gantt-fila:focus-visible { outline-offset: -2px; }
+.gantt-pista { position: relative; min-height: 36px; }
+.gantt-barra { position: absolute; top: 4px; height: 28px; padding: 0 8px; border-radius: 4px; background: var(--unidad); color: var(--dest-letra); font-size: 12px; font-weight: 500; line-height: 28px; white-space: nowrap; }
+.gantt-dia { padding: 0; }
+.gantt-dia > span { position: absolute; left: calc(100% + 4px); padding: 0 4px; border-radius: 4px; background: var(--blanco); color: var(--texto); }
+.gantt-dia.al-final > span { left: auto; right: calc(100% + 4px); }
+@media (max-width: 800px) {
+  .gantt { --gantt-nom: 136px; }
+  .gantt-nom { padding: 8px; }
+  .gantt-unidad .gantt-nom { flex-wrap: wrap; }
+}
