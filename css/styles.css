@@ -504,6 +504,10 @@ nav a.activo { background: var(--azul-osc); }
 .cont-dia.fuera { background: #fafbfc; cursor: default; }
 .cont-dia button.cal-num { border: 0; padding: 0; background: none; color: var(--texto-2); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
 .cont-dia.con-contenido button.cal-num { color: var(--texto); }
+/* Contenidos Mario Meza: fondo de quien está de turno; en un feriado, mitad rojo y mitad turno. */
+.cont-dia.con-turno { background: var(--t-fondo); }
+.cont-dia.con-turno.es-feriado { background: linear-gradient(135deg, var(--feriado) 50%, var(--t-fondo) 50%); }
+.cont-dia.con-turno .muni-item:not(.destacado) { background: var(--blanco); }
 .cont-dia.es-hoy button.cal-num { background: var(--coral); color: var(--texto); }
 .cont-lista { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .cont-item {
