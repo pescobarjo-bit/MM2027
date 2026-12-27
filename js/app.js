@@ -1632,50 +1632,53 @@ function rangoPeriodo(f, h = hoy()) {
   return { desde: f.desde || undefined, hasta: f.hasta || undefined, orden: 'desc' };
 }
 
-// Carta Gantt cronológica: una fila por destacada, de la más antigua a la más reciente, sin agrupar por unidad.
-// Con `mes` muestra ese mes del año `hasta` por día. Sin él, los meses desde el año `desde` hasta el año `hasta`.
-// La barra ocupa solo la columna de su mes (o de su día). Sin hora: Pablo pidió quitarla.
-function ganttDest(lista, desde, hasta, mes) {
-  const ini = new Date(desde, mes ? Number(mes) - 1 : 0, 1);
-  const fin = mes ? new Date(hasta, Number(mes), 1) : new Date(hasta + 1, 0, 1);
-  const dias = (a, b) => Math.round((b - a) / 864e5); // Math.round: hay días de 23 y 25 horas por el cambio de hora
-  const total = dias(ini, fin);
-  const anios = Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i);
+// Carta Gantt por meses: 12 columnas, de enero a diciembre, sin separar por años (así la pidió Pablo).
+// Una fila por destacada, en orden de mes y día; el año va dentro de la barra.
+// Con `mes` muestra los días de ese mes. `anios` son los años incluidos. Sin hora: Pablo pidió quitarla.
+function ganttDest(lista, mes, anios) {
+  const nMes = Number(mes) - 1;
   const columnas = mes
-    ? Array.from({ length: total }, (_, i) => {
-      const f = sumar(ini, i);
+    ? Array.from({ length: Math.max(...anios.map((a) => new Date(a, nMes + 1, 0).getDate())) }, (_, i) => {
+      if (anios.length > 1) return { texto: `${i + 1}`, clase: '', titulo: `${i + 1} de ${MESES[nMes]}` };
+      // Los fines de semana y feriados dependen del año: se marcan solo cuando hay uno elegido.
+      const f = new Date(anios[0], nMes, i + 1);
       const fer = feriadoDe(iso(f));
-      return { n: 1, texto: `${f.getDate()}`, clase: fer ? 'feriado' : [0, 6].includes(f.getDay()) ? 'finde' : '', titulo: `${fechaLarga(iso(f))}${fer ? `. ${feriadoTitulo(fer)}` : ''}` };
+      return { texto: `${i + 1}`, clase: fer ? 'feriado' : [0, 6].includes(f.getDay()) ? 'finde' : '', titulo: `${fechaLarga(iso(f))}${fer ? `. ${feriadoTitulo(fer)}` : ''}` };
     })
-    : anios.flatMap((a) => MESES.map((m, i) => ({ n: dias(new Date(a, i, 1), new Date(a, i + 1, 1)), texto: cap(m.slice(0, 3)), mes: `${a}-${String(i + 1).padStart(2, '0')}`, clase: '', titulo: `Ver ${m} de ${a}` })));
-  const cols = `grid-template-columns:${columnas.map((c) => `${c.n}fr`).join(' ')}`;
+    : MESES.map((m, i) => ({ texto: cap(m.slice(0, 3)), mes: String(i + 1).padStart(2, '0'), clase: '', titulo: `Ver ${m} por día` }));
+  const total = columnas.length;
+  const cols = `grid-template-columns:repeat(${total}, minmax(0, 1fr))`;
   const barra = (c) => {
     const f = parse(c.fecha);
-    const m = f.getMonth();
-    const [inicio, ancho] = mes ? [f, 1] : [new Date(f.getFullYear(), m, 1), columnas[(f.getFullYear() - desde) * 12 + m].n];
-    // Con dos años la columna es angosta: la fecha queda solo al inicio de la fila.
-    return `<span class="gantt-barra" style="left:${(dias(ini, inicio) / total) * 100}%;width:${(ancho / total) * 100}%">${mes || anios.length > 1 ? '' : `${f.getDate()} ${MESES[m].slice(0, 3)}`}</span>`;
+    const n = mes ? f.getDate() - 1 : f.getMonth();
+    const lugar = `left:${(n / total) * 100}%;width:${100 / total}%`;
+    if (!mes) return `<span class="gantt-barra" style="${lugar}">${f.getFullYear()}</span>`;
+    // La columna de un día es más angosta que el año: va al costado de la barra, hacia adentro del mes.
+    const lado = n > total - 4 ? `right:${100 - (n / total) * 100}%` : `left:${((n + 1) / total) * 100}%`;
+    return `<span class="gantt-barra" style="${lugar}"></span><span class="gantt-anio" style="${lado}">${f.getFullYear()}</span>`;
   };
   const porMes = new Map();
-  for (const c of lista) porMes.set(c.fecha.slice(0, 7), [...(porMes.get(c.fecha.slice(0, 7)) || []), c]);
-  const periodo = mes ? nombreMes(ini) : anios.join(' y ');
+  for (const c of [...lista].sort((a, b) => `${a.fecha.slice(5)}${a.fecha}`.localeCompare(`${b.fecha.slice(5)}${b.fecha}`))) {
+    const m = c.fecha.slice(5, 7);
+    porMes.set(m, [...(porMes.get(m) || []), c]);
+  }
+  const periodo = mes ? cap(MESES[nMes]) : 'Enero a diciembre';
   let diaPrevio = '';
   return `
   <div class="gantt" tabindex="0" role="region" aria-label="Carta Gantt de actividades destacadas, ${periodo}"><div class="gantt-int">
-    <div class="gantt-cab"><span class="gantt-nom">${periodo}</span><div>
-      ${anios.length > 1 ? `<div class="gantt-cols gantt-anios" style="grid-template-columns:${anios.map((a) => `${dias(new Date(a, 0, 1), new Date(a + 1, 0, 1))}fr`).join(' ')}">${anios.map((a) => `<span>${a}</span>`).join('')}</div>` : ''}
+    <div class="gantt-cab"><span class="gantt-nom">${periodo}</span>
       <div class="gantt-cols" style="${cols}">${columnas.map((c) => (c.mes
         ? `<button type="button" data-gantt-mes="${c.mes}" title="${c.titulo}">${c.texto}</button>`
-        : `<span class="${c.clase}" title="${esc(c.titulo)}">${c.texto}</span>`)).join('')}</div></div></div>
+        : `<span class="${c.clase}" title="${esc(c.titulo)}">${c.texto}</span>`)).join('')}</div></div>
     <div class="gantt-cuerpo">
       <div class="gantt-cols gantt-fondo" style="${cols}" aria-hidden="true">${columnas.map((c) => `<span class="${c.clase}"></span>`).join('')}</div>
-      ${[...porMes.values()].map((suyas) => `<section>
-        ${mes ? '' : `<h2 class="gantt-mes"><span class="gantt-nom">${nombreMes(parse(suyas[0].fecha))} <small>${suyas.length}</small></span></h2>`}
+      ${[...porMes].map(([m, suyas]) => `<section>
+        ${mes ? '' : `<h2 class="gantt-mes"><span class="gantt-nom">${cap(MESES[Number(m) - 1])} <small>${suyas.length}</small></span></h2>`}
         ${suyas.map((c) => {
           // El día se escribe una vez, en la primera de sus destacadas.
           const repetido = c.fecha === diaPrevio;
           diaPrevio = c.fecha;
-          return `<button type="button" class="gantt-fila ${repetido ? 'mismo-dia' : ''}" data-dest="${esc(c.id)}" style="${muniColor(c.red)}" title="${esc(`${fechaLarga(c.fecha)}. ${c.red.nombre}: ${c.titulo.slice(0, 200)}`)}">
+          return `<button type="button" class="gantt-fila ${repetido ? 'mismo-dia' : ''}" data-dest="${esc(c.id)}" style="${muniColor(c.red)}" title="${esc(`${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}. ${c.red.nombre}: ${c.titulo.slice(0, 200)}`)}">
             <span class="gantt-nom"><span class="gantt-dia">${repetido ? '' : cap(parse(c.fecha).toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric' }))}</span><span class="gantt-tit">${esc(c.titulo)}</span><span class="tag dest-tag">${esc(c.red.nombre.replace(/^Linares /, ''))}</span></span><span class="gantt-pista">${barra(c)}</span>
           </button>`;
         }).join('')}
@@ -1684,7 +1687,7 @@ function ganttDest(lista, desde, hasta, mes) {
   </div></div>`;
 }
 
-// Actividades destacadas: los contenidos marcados «Destacado» (Alcalde y unidades) en carta Gantt cronológica o en lista.
+// Actividades destacadas: los contenidos marcados «Destacado» (Alcalde y unidades) en carta Gantt por meses o en lista.
 async function vistaDestacadas(v) {
   const f = state.dest;
   const gantt = f.vista === 'gantt';
@@ -1700,11 +1703,11 @@ async function vistaDestacadas(v) {
   const redes = [CONFIG.RED_ALCALDE, ...CONFIG.MUNICIPALES].map((r) => r.nombre);
   // Sin un año elegido, la carta Gantt muestra los dos últimos: el más reciente con destacadas y el anterior.
   const ultimo = Number(anios[0] || hoy().getFullYear());
-  const rangoGantt = () => (f.anio ? [Number(f.anio), Number(f.anio)] : [ultimo - 1, ultimo]);
+  const aniosGantt = () => (f.anio ? [Number(f.anio)] : [ultimo - 1, ultimo]);
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos, en orden cronológico. El día es el de la publicación</p></div>
+    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos. La fecha es la de la publicación</p></div>
     <div class="cab-acciones">${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}</div>
   </header>
   <div class="tabs" role="group" aria-label="Forma de ver las destacadas">${Object.entries({ gantt: 'Carta Gantt', lista: 'Lista' }).map(([k, t]) =>
@@ -1722,20 +1725,18 @@ async function vistaDestacadas(v) {
 
   const filtrar = () => {
     const q = f.q.trim().toLowerCase();
-    const [desde, hasta] = rangoGantt();
-    const res = todas.filter((c) =>
+    return todas.filter((c) =>
       (!f.red || c.red.nombre === f.red) &&
       (!f.mes || c.fecha.slice(5, 7) === f.mes) &&
-      (gantt ? Number(c.fecha.slice(0, 4)) >= desde && Number(c.fecha.slice(0, 4)) <= hasta : !f.anio || c.fecha.startsWith(f.anio)) &&
+      (gantt ? aniosGantt().includes(Number(c.fecha.slice(0, 4))) : !f.anio || c.fecha.startsWith(f.anio)) &&
       (!q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q)));
-    return gantt ? res.reverse() : res; // la carta va de la más antigua a la más reciente; la lista, al revés
   };
   const pintar = () => {
     const res = filtrar();
     let mesActual = '';
     $('#dest-res').innerHTML = `
       <p class="sub">${cuantos(res.length, 'destacada', 'destacadas')}</p>
-      ${res.length && gantt ? ganttDest(res, ...rangoGantt(), f.anio && f.mes) : res.length ? `
+      ${res.length && gantt ? ganttDest(res, f.mes, aniosGantt()) : res.length ? `
       <div class="tabla-wrap"><table class="tabla dest-tabla">
         <thead><tr><th>Fecha</th><th>Unidad</th><th>Contenido</th><th>Publicación</th></tr></thead>
         <tbody>${res.map((c) => {
@@ -1760,7 +1761,7 @@ async function vistaDestacadas(v) {
   mostrarDia = null;
   $('#dest-res').addEventListener('click', (e) => {
     const m = e.target.closest('[data-gantt-mes]');
-    if (m) { [f.anio, f.mes] = m.dataset.ganttMes.split('-'); $('#d-anio').value = f.anio; $('#d-mes').value = f.mes; $('#d-mes').focus(); pintar(); return; }
+    if (m) { f.mes = m.dataset.ganttMes; $('#d-mes').value = f.mes; $('#d-mes').focus(); pintar(); return; }
     if (e.target.closest('a')) return; // el enlace no abre la ventana
     const c = porId.get(e.target.closest('[data-dest]')?.dataset.dest);
     if (c) abrirModal({ titulo: `${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}`, soloLectura: true, cuerpo: destDia(c) });
