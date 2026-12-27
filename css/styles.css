@@ -608,17 +608,11 @@ a.tab.activo .muni-color { display: none; }
 .muni-grilla .muni-abrir .mini { height: 160px; }
 .muni-grilla .muni-item { background: var(--blanco); border-color: var(--borde); }
 .muni-grilla .muni-item.destacado { background: color-mix(in srgb, var(--unidad) 12%, #fff); border-color: var(--unidad); }
-/* «Todos»: fondo del color de la unidad y su nombre sobre la imagen */
+/* «Todos»: nombre de la unidad, en su color, sobre la imagen */
 .muni-foto { display: block; position: relative; }
 .muni-de { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 4px 8px; background: var(--unidad); color: var(--dest-letra); font-size: 12px; font-weight: 700; line-height: 1.2; text-transform: uppercase; overflow-wrap: anywhere; hyphens: auto; }
 .dia-mini.muni-foto { align-self: flex-start; border-radius: 8px; overflow: hidden; }
 .dia-mini .muni-de { top: 0; left: 0; right: 0; max-width: none; padding: 4px; text-align: center; }
-.muni-item.con-unidad, .muni-item.con-unidad.destacado, .muni-dia.con-unidad { background: var(--unidad); border-color: var(--unidad); color: var(--dest-letra); }
-.con-unidad .muni-copy { font-weight: 500; }
-.con-unidad .muni-abrir:hover .muni-copy, .con-unidad .muni-fecha, .con-unidad time, .con-unidad .muni-pie a, .con-unidad label.muni-check { color: inherit; }
-.con-unidad .muni-pie .logo-red { fill: currentColor !important; }
-.con-unidad .muni-check input { accent-color: var(--dest-letra); }
-.muni-dia.con-unidad, .muni-dia.con-unidad:first-child { margin-bottom: 12px; padding: 16px; border-bottom: 0; border-radius: 8px; }
 @media (max-width: 800px) {
   .con-unidad .dia-mini .mini { width: 112px; height: 112px; }
 }

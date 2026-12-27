@@ -1323,9 +1323,9 @@ const muniBuscadas = new Set(); // unidad y mes cuyas imágenes ya se intentó t
 
 // Colores de la unidad como variables CSS.
 const muniColor = (u) => `--unidad:${u.color};--unidad-2:${u.color2 || u.color};--unidad-letra:${u.letra || '#fff'}`;
-// En «Todos», cada publicación lleva el fondo del color de su unidad y el nombre sobre la imagen.
+// En «Todos», cada publicación lleva sobre la imagen el nombre de su unidad, en un rectángulo de su color.
 const muniUnidad = (c) => CONFIG.MUNICIPALES.find((u) => u.id === c.unidad);
-const muniFondo = (todos, c) => (todos ? `style="${destColor(muniUnidad(c))}"` : '');
+const muniVars = (todos, c) => (todos ? `style="${destColor(muniUnidad(c))}"` : '');
 const muniDe = (todos, c) => (todos ? `<span class="muni-de">${esc(muniUnidad(c).nombre.replace(/^Linares /, ''))}</span>` : '');
 const muniImagen = (c) => (c.miniatura
   ? `<img class="mini" src="${esc(state.db.urlMiniatura(c.miniatura))}" alt="" loading="lazy">`
@@ -1335,7 +1335,7 @@ const muniEnlace = (c, texto) => `<a href="${esc(c.enlace)}" target="_blank" rel
 
 // Ficha pequeña de una publicación, para el calendario y para los destacados.
 const muniFicha = (c, todos, conFecha = false) => `
-  <article class="muni-item ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniFondo(todos, c)}>
+  <article class="muni-item ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniVars(todos, c)}>
     <button type="button" class="muni-abrir" data-ver-muni="${esc(c.id)}">
       <span class="muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</span>
       ${conFecha ? `<span class="muni-fecha">${fechaCorta(c.fecha)}</span>` : ''}
@@ -1398,7 +1398,7 @@ function abrirDiaMuni(unidad, fecha, lista, porId, elegido) {
     titulo: `${todos ? 'Todas las unidades' : unidad.nombre} · ${fechaLarga(fecha)}`,
     soloLectura: true,
     cuerpo: lista.length ? lista.map((c) => `
-      <article class="dia-cont muni-dia ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniFondo(todos, c)}>
+      <article class="dia-cont muni-dia ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniVars(todos, c)}>
         <div class="dia-cuerpo">
           <div class="dia-info">
             <div class="item-meta">${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
