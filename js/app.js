@@ -60,8 +60,9 @@ const state = {
   efemerides: [],
   cache: new Map(),
   repo: { destino: 'redes', q: '' },
+  dest: { vista: 'gantt', q: '', red: '', anio: '', mes: '' }, // Actividades destacadas
   hist: {
-    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null, dest: { q: '', red: '', anio: '', mes: '' } },
+    actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
   muni: { ver: 'mes', mes: null, anio: null }, // Contenidos Municipales (ver FILTROS_MUNI)
@@ -269,6 +270,7 @@ function renderShell() {
     ['actividades', 'Actividades'],
     ['contenidos', 'Contenidos Mario Meza'],
     ['municipales', 'Contenidos Municipales'],
+    ['destacadas', 'Actividades destacadas'],
     ['efemerides', 'Efemérides'],
     ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
     ['redes', 'Redes'],
@@ -346,7 +348,7 @@ async function router() {
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
     efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas, repositorio: vistaRepositorio,
-    municipales: (v) => vistaMunicipales(v, sub),
+    municipales: (v) => vistaMunicipales(v, sub), destacadas: vistaDestacadas,
   };
   const fn = vistas[ruta] || vistaInicio;
   $$('nav a').forEach((a) => a.classList.toggle('activo', a.dataset.ruta === (ruta === 'historico' ? 'actividades' : ruta)));
@@ -986,8 +988,8 @@ async function vistaTurnos(v) {
 // ---------------------------------------------------------------------
 const VISTAS_MES = { calendario: 'Calendario', lista: 'Lista', destacados: 'Destacados' };
 const tabsVista = (tipo, vista) => `
-  <div class="tabs" role="group" aria-label="Forma de ver ${tipo === 'contenido' ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).map(([k, t]) =>
-    `<button class="tab ${vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${vista === k}">${tipo === 'actividad' && k === 'destacados' ? 'Actividades destacadas' : t}</button>`).join('')}</div>`;
+  <div class="tabs" role="group" aria-label="Forma de ver ${tipo === 'contenido' ? 'los contenidos' : 'las actividades'}">${Object.entries(VISTAS_MES).filter(([k]) => tipo === 'contenido' || k !== 'destacados').map(([k, t]) =>
+    `<button class="tab ${vista === k ? 'activo' : ''}" data-vista-mes="${k}" aria-pressed="${vista === k}">${t}</button>`).join('')}</div>`;
 const CONT_MAX = 3; // fichas visibles por día antes de "Ver más"
 const nDe = (tipo, n) => `${n} ${n === 1 ? tipo : { actividad: 'actividades', contenido: 'contenidos' }[tipo]}`;
 const nombreMes = (d) => `${cap(MESES[d.getMonth()])} ${d.getFullYear()}`;
@@ -1634,9 +1636,52 @@ function rangoPeriodo(f, h = hoy()) {
   return { desde: f.desde || undefined, hasta: f.hasta || undefined, orden: 'desc' };
 }
 
-// Actividades destacadas: lista de los contenidos marcados «Destacado» (Alcalde y unidades), de todos los años.
-async function vistaDestacadas(v, hist) {
-  const f = hist.dest;
+// Carta Gantt de un año, o de un mes de ese año: una fila por destacada, agrupadas por unidad.
+// En el año, la barra parte en el día de la publicación y lleva la fecha. En el mes ocupa justo ese día. Sin hora: Pablo pidió quitarla.
+function ganttDest(lista, anio, mes) {
+  const ini = new Date(anio, mes ? Number(mes) - 1 : 0, 1);
+  const fin = mes ? new Date(anio, Number(mes), 1) : new Date(Number(anio) + 1, 0, 1);
+  const dias = (a, b) => Math.round((b - a) / 864e5); // Math.round: hay días de 23 y 25 horas por el cambio de hora
+  const total = dias(ini, fin);
+  const columnas = mes
+    ? Array.from({ length: total }, (_, i) => {
+      const f = sumar(ini, i);
+      const fer = feriadoDe(iso(f));
+      return { n: 1, texto: `${f.getDate()}`, clase: fer ? 'feriado' : [0, 6].includes(f.getDay()) ? 'finde' : '', titulo: `${fechaLarga(iso(f))}${fer ? `. ${feriadoTitulo(fer)}` : ''}` };
+    })
+    : MESES.map((m, i) => ({ n: dias(new Date(anio, i, 1), new Date(anio, i + 1, 1)), texto: cap(m.slice(0, 3)), mes: String(i + 1).padStart(2, '0'), clase: '', titulo: `Ver ${m}` }));
+  const cols = `grid-template-columns:${columnas.map((c) => `${c.n}fr`).join(' ')}`;
+  const barra = (c) => {
+    const d = dias(ini, parse(c.fecha));
+    const x = `left:${(d / total) * 100}%`;
+    return mes
+      ? `<span class="gantt-barra gantt-dia" style="${x};width:${100 / total}%"></span>`
+      : `<span class="gantt-barra" style="${x}">${Number(c.fecha.slice(8))} ${MESES[Number(c.fecha.slice(5, 7)) - 1].slice(0, 3)}</span>`;
+  };
+  return `
+  <div class="gantt ${mes ? '' : 'anual'}" tabindex="0" role="region" aria-label="Carta Gantt de actividades destacadas, ${mes ? `${MESES[Number(mes) - 1]} de ` : ''}${anio}"><div class="gantt-int">
+    <div class="gantt-cab"><span class="gantt-nom">${mes ? nombreMes(ini) : anio}</span><div class="gantt-cols" style="${cols}">${columnas.map((c) => (c.mes
+      ? `<button type="button" data-gantt-mes="${c.mes}" title="${c.titulo}">${c.texto}</button>`
+      : `<span class="${c.clase}" title="${esc(c.titulo)}">${c.texto}</span>`)).join('')}</div></div>
+    <div class="gantt-cuerpo">
+      <div class="gantt-cols gantt-fondo" style="${cols}" aria-hidden="true">${columnas.map((c) => `<span class="${c.clase}"></span>`).join('')}</div>
+      ${[CONFIG.RED_ALCALDE, ...CONFIG.MUNICIPALES].map((u) => {
+        const suyas = lista.filter((c) => c.red === u).sort((a, b) => `${a.fecha}${a.hora || ''}`.localeCompare(`${b.fecha}${b.hora || ''}`));
+        return suyas.length ? `<section style="${destColor(u)}">
+          <h2 class="gantt-unidad"><span class="gantt-nom"><span class="tag dest-tag">${esc(u.nombre)}</span> <small>${suyas.length}</small></span></h2>
+          ${suyas.map((c) => `<button type="button" class="gantt-fila" data-dest="${esc(c.id)}" title="${esc(`${fechaLarga(c.fecha)}. ${u.nombre}: ${c.titulo.slice(0, 200)}`)}">
+            <span class="gantt-nom"><span>${esc(c.titulo)}</span></span><span class="gantt-pista">${barra(c)}</span>
+          </button>`).join('')}
+        </section>` : '';
+      }).join('')}
+    </div>
+  </div></div>`;
+}
+
+// Actividades destacadas: los contenidos marcados «Destacado» (Alcalde y unidades) en carta Gantt por año o en lista.
+async function vistaDestacadas(v) {
+  const f = state.dest;
+  const gantt = f.vista === 'gantt';
   const [contenidos, municipales] = await Promise.all([
     state.db.listarActividades({ destacados: true }),
     state.db.listarMunicipales({ destacados: true }),
@@ -1647,21 +1692,25 @@ async function vistaDestacadas(v, hist) {
   // Si se quitó la última marca de un año, su filtro ya no existe.
   if (f.anio && !anios.includes(f.anio)) f.anio = '';
   const redes = [CONFIG.RED_ALCALDE, ...CONFIG.MUNICIPALES].map((r) => r.nombre);
+  // La carta Gantt muestra un año a la vez: el elegido, el actual o el último con destacadas.
+  const actual = String(hoy().getFullYear());
+  const anioGantt = f.anio || (anios.includes(actual) || !anios.length ? actual : anios[0]);
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>Actividades</h1><p class="sub">Contenidos marcados como destacados, para planificar</p></div>
+    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos, para planificar el año siguiente. El día es el de la publicación</p></div>
     <div class="cab-acciones">${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}</div>
   </header>
-  ${tabsVista('actividad', hist.vista)}
+  <div class="tabs" role="group" aria-label="Forma de ver las destacadas">${Object.entries({ gantt: 'Carta Gantt', lista: 'Lista' }).map(([k, t]) =>
+    `<button class="tab ${f.vista === k ? 'activo' : ''}" data-vista-dest="${k}" aria-pressed="${f.vista === k}">${t}</button>`).join('')}</div>
   <div class="filtros">
     <input type="search" id="d-q" placeholder="Buscar en el texto" aria-label="Buscar" value="${esc(f.q)}">
-    <select id="d-red" aria-label="Red"><option value="">Todas las redes</option>${opciones(Object.fromEntries(redes.map((n) => [n, n])), f.red)}</select>
-    <select id="d-mes" aria-label="Mes"><option value="">Todos los meses</option>${MESES.map((n, i) => {
+    <select id="d-red" aria-label="Unidad"><option value="">Todas las unidades</option>${opciones(Object.fromEntries(redes.map((n) => [n, n])), f.red)}</select>
+    <select id="d-mes" aria-label="Mes"><option value="">${gantt ? 'Todo el año' : 'Todos los meses'}</option>${MESES.map((n, i) => {
       const m = String(i + 1).padStart(2, '0');
       return `<option value="${m}" ${m === f.mes ? 'selected' : ''}>${cap(n)}</option>`;
     }).join('')}</select>
-    <select id="d-anio" aria-label="Año"><option value="">Todos los años</option>${anios.map((a) => `<option ${a === f.anio ? 'selected' : ''}>${a}</option>`).join('')}</select>
+    <select id="d-anio" aria-label="Año">${gantt ? '' : '<option value="">Todos los años</option>'}${(anios.length ? anios : [actual]).map((a) => `<option ${a === (gantt ? anioGantt : f.anio) ? 'selected' : ''}>${a}</option>`).join('')}</select>
   </div>
   <div id="dest-res"></div>`;
 
@@ -1670,7 +1719,7 @@ async function vistaDestacadas(v, hist) {
     return todas.filter((c) =>
       (!f.red || c.red.nombre === f.red) &&
       (!f.mes || c.fecha.slice(5, 7) === f.mes) &&
-      (!f.anio || c.fecha.startsWith(f.anio)) &&
+      (gantt ? c.fecha.startsWith(f.anio || anioGantt) : !f.anio || c.fecha.startsWith(f.anio)) &&
       (!q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q)));
   };
   const pintar = () => {
@@ -1678,9 +1727,9 @@ async function vistaDestacadas(v, hist) {
     let mesActual = '';
     $('#dest-res').innerHTML = `
       <p class="sub">${cuantos(res.length, 'destacada', 'destacadas')}</p>
-      ${res.length ? `
+      ${res.length && gantt ? ganttDest(res, f.anio || anioGantt, f.mes) : res.length ? `
       <div class="tabla-wrap"><table class="tabla dest-tabla">
-        <thead><tr><th>Fecha</th><th>Red</th><th>Contenido</th><th>Publicación</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Unidad</th><th>Contenido</th><th>Publicación</th></tr></thead>
         <tbody>${res.map((c) => {
           const mesTxt = nombreMes(parse(c.fecha));
           const sep = mesTxt !== mesActual ? `<tr class="tabla-sep"><td colspan="4">${mesTxt}</td></tr>` : '';
@@ -1699,14 +1748,16 @@ async function vistaDestacadas(v, hist) {
   for (const [id, campo] of [['#d-q', 'q'], ['#d-red', 'red'], ['#d-mes', 'mes'], ['#d-anio', 'anio']]) {
     $(id).addEventListener('input', (e) => { f[campo] = e.target.value; pintar(); });
   }
-  $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { hist.vista = b.dataset.vistaMes; router(); }));
+  $$('[data-vista-dest]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaDest; router(); }));
   mostrarDia = null;
   $('#dest-res').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-gantt-mes]');
+    if (m) { f.mes = m.dataset.ganttMes; $('#d-mes').value = f.mes; $('#d-mes').focus(); pintar(); return; }
     if (e.target.closest('a')) return; // el enlace no abre la ventana
     const c = porId.get(e.target.closest('[data-dest]')?.dataset.dest);
     if (c) abrirModal({ titulo: `${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}`, soloLectura: true, cuerpo: destDia(c) });
   });
-  if (puedeEditar()) $('#btn-csv').onclick = () => descargarCSV(`actividades_destacadas_${iso(hoy())}`, ['fecha', 'hora', 'red', 'contenido', 'enlaces'],
+  if (puedeEditar()) $('#btn-csv').onclick = () => descargarCSV(`actividades_destacadas_${iso(hoy())}`, ['fecha', 'hora', 'unidad', 'contenido', 'enlaces'],
     filtrar().map((c) => [c.fecha, hora(c.hora), c.red.nombre, c.titulo, c.enlaces.map((x) => x.url).join(' ')]));
 }
 
@@ -1722,7 +1773,6 @@ function descargarCSV(nombre, cols, filas) {
 async function vistaHistorico(v, tipo = 'actividad') {
   const esCont = tipo === 'contenido';
   const f = state.hist[tipo];
-  if (!esCont && f.vista === 'destacados') return vistaDestacadas(v, f);
   // Contenidos llega hasta hoy, salvo que se elija otra fecha. Actividades usa el período elegido.
   const hasta = esCont ? f.hasta || iso(hoy()) : f.hasta;
   // Se ve por mes en el calendario (se lee el año completo) o como lista.
