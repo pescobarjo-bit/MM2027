@@ -467,6 +467,7 @@ nav a.activo { background: var(--azul-osc); }
 .seg-tabla summary { cursor: pointer; color: var(--azul); }
 .seg-tabla > div { max-height: 240px; overflow-y: auto; margin-top: 8px; border: 1px solid var(--borde); border-radius: 8px; }
 .seg-tabla td { font-variant-numeric: tabular-nums; }
+.seg-redes.una, .met-redes.una { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 900px) { .seg-redes { grid-template-columns: minmax(0, 1fr); } }
 .metricas { margin-bottom: 20px; }
 .met-cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 8px; }
