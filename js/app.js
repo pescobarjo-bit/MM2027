@@ -1034,13 +1034,14 @@ function contDestacados(lista) {
 }
 
 // Contenidos destacados del Alcalde y de las unidades municipales con una misma forma, para el calendario de Actividades.
+// titulo: el nombre que escribió el equipo (nombre_destacado) o, si no hay, el texto de la publicación (original).
 function unirDestacados(contenidos, municipales) {
   return [
     ...contenidos.filter((a) => a.tipo === 'contenido' && a.destacado).map((a) => ({
-      id: a.id, fecha: a.fecha, hora: a.hora, titulo: a.titulo, texto: '', miniatura: a.miniatura, red: CONFIG.RED_ALCALDE, enlaces: enlacesDe(a),
+      id: a.id, fecha: a.fecha, hora: a.hora, titulo: a.nombre_destacado || a.titulo, nombre: a.nombre_destacado || '', original: a.titulo, texto: a.nombre_destacado ? a.titulo : '', miniatura: a.miniatura, red: CONFIG.RED_ALCALDE, enlaces: enlacesDe(a),
     })),
     ...CONFIG.MUNICIPALES.flatMap((u) => municipales.filter((c) => c.unidad === u.id).map((c) => ({
-      id: c.id, fecha: c.fecha, hora: c.hora, titulo: c.copy || 'Publicación sin texto', texto: c.copy, miniatura: c.miniatura, red: u,
+      id: c.id, fecha: c.fecha, hora: c.hora, titulo: c.nombre_destacado || c.copy || 'Publicación sin texto', nombre: c.nombre_destacado || '', original: c.copy, texto: c.copy, miniatura: c.miniatura, red: u, municipal: true,
       enlaces: [{ red: 'Facebook', url: c.enlace }],
     }))),
   ];
@@ -1057,7 +1058,7 @@ const destDia = (c, elegido) => `
     <div class="dia-cuerpo">
       <div class="dia-info">
         <div class="item-meta"><span class="tag dest-tag">${esc(c.red.nombre)}</span>${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
-        ${c.texto ? `<p class="dia-texto">${esc(c.texto)}</p>` : `<h4>${esc(c.titulo)}</h4>`}
+        ${c.nombre || !c.texto ? `<h4>${esc(c.titulo)}</h4>` : ''}${c.texto ? `<p class="dia-texto">${esc(c.texto)}</p>` : ''}
       </div>
       <div class="dia-mini">${muniImagen(c)}</div>
     </div>
@@ -1687,6 +1688,24 @@ function ganttDest(lista, mes, anios) {
   </div></div>`;
 }
 
+// Ventana de una destacada. Editor y Administrador pueden cambiar su nombre; vacío, vuelve al texto de la publicación.
+const NOMBRE_MAX = 150; // el mismo límite de supabase/nombres_destacados.sql
+function abrirDestacada(c) {
+  const puede = puedeEditar();
+  const propuesto = c.nombre || c.original.trim().split('\n')[0].slice(0, NOMBRE_MAX).trim();
+  abrirModal({
+    titulo: `${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}`,
+    soloLectura: !puede,
+    cuerpo: `${puede ? `<label>Nombre de la actividad<input name="nombre" maxlength="${NOMBRE_MAX}" autocomplete="off" placeholder="Texto de la publicación" value="${esc(propuesto)}"></label>` : ''}${destDia(c)}`,
+    onGuardar: async ({ nombre }) => {
+      const nuevo = nombre.trim();
+      state.dest.scroll = $('.gantt')?.scrollTop || 0; // al volver a dibujar, la carta queda donde estaba
+      // Guardar sin cambios no convierte el texto de la publicación en un nombre.
+      if (nuevo !== propuesto) await state.db.nombrarDestacada(c.id, nuevo || null, c.municipal);
+    },
+  });
+}
+
 // Actividades destacadas: los contenidos marcados «Destacado» (Alcalde y unidades) en carta Gantt por meses o en lista.
 async function vistaDestacadas(v) {
   const f = state.dest;
@@ -1707,7 +1726,7 @@ async function vistaDestacadas(v) {
 
   v.innerHTML = `
   <header class="vista-cab">
-    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos. La fecha es la de la publicación</p></div>
+    <div><h1>Actividades destacadas</h1><p class="sub">Lo marcado como «Destacado» en Contenidos. La fecha es la de la publicación${puedeEditar() ? '. Presiona una actividad para cambiar su nombre' : ''}</p></div>
     <div class="cab-acciones">${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}</div>
   </header>
   <div class="tabs" role="group" aria-label="Forma de ver las destacadas">${Object.entries({ gantt: 'Carta Gantt', lista: 'Lista' }).map(([k, t]) =>
@@ -1729,7 +1748,7 @@ async function vistaDestacadas(v) {
       (!f.red || c.red.nombre === f.red) &&
       (!f.mes || c.fecha.slice(5, 7) === f.mes) &&
       (gantt ? aniosGantt().includes(Number(c.fecha.slice(0, 4))) : !f.anio || c.fecha.startsWith(f.anio)) &&
-      (!q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q)));
+      (!q || `${c.titulo} ${c.original} ${c.red.nombre}`.toLowerCase().includes(q)));
   };
   const pintar = () => {
     const res = filtrar();
@@ -1753,6 +1772,8 @@ async function vistaDestacadas(v) {
       </table></div>` : vacio(todas.length ? 'No hay destacadas con esos filtros' : 'Aún no hay contenidos marcados como destacados')}`;
   };
   pintar();
+  if (f.scroll && $('.gantt')) $('.gantt').scrollTop = f.scroll;
+  f.scroll = 0;
 
   for (const [id, campo] of [['#d-q', 'q'], ['#d-red', 'red'], ['#d-mes', 'mes'], ['#d-anio', 'anio']]) {
     $(id).addEventListener('input', (e) => { f[campo] = e.target.value; pintar(); });
@@ -1764,7 +1785,7 @@ async function vistaDestacadas(v) {
     if (m) { f.mes = m.dataset.ganttMes; $('#d-mes').value = f.mes; $('#d-mes').focus(); pintar(); return; }
     if (e.target.closest('a')) return; // el enlace no abre la ventana
     const c = porId.get(e.target.closest('[data-dest]')?.dataset.dest);
-    if (c) abrirModal({ titulo: `${fechaLarga(c.fecha)} de ${c.fecha.slice(0, 4)}`, soloLectura: true, cuerpo: destDia(c) });
+    if (c) abrirDestacada(c);
   });
   if (puedeEditar()) $('#btn-csv').onclick = () => descargarCSV(`actividades_destacadas_${iso(hoy())}`, ['fecha', 'hora', 'unidad', 'contenido', 'enlaces'],
     filtrar().map((c) => [c.fecha, hora(c.hora), c.red.nombre, c.titulo, c.enlaces.map((x) => x.url).join(' ')]));
@@ -1852,7 +1873,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   // La búsqueda también revisa los destacados. Categoría y estado son de las actividades: al usarlos, los destacados se ocultan.
   const filtrarDest = () => {
     const q = f.q.trim().toLowerCase();
-    return f.categoria || f.estado ? [] : destacados.filter((c) => !q || `${c.titulo} ${c.red.nombre}`.toLowerCase().includes(q));
+    return f.categoria || f.estado ? [] : destacados.filter((c) => !q || `${c.titulo} ${c.original} ${c.red.nombre}`.toLowerCase().includes(q));
   };
 
   const enlaces = (a) => enlacesDe(a).map((e) =>
