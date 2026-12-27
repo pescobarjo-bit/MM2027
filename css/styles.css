@@ -555,7 +555,16 @@ nav a.activo { background: var(--azul-osc); }
   .cont-total { display: grid; place-items: center; min-width: 28px; height: 24px; padding: 0 8px; border-radius: 99px; background: var(--azul-claro); color: var(--azul-osc); font-size: 13px; font-weight: 500; }
 }
 
-/* ---------- Contenidos: resultado del botón Actualizar ---------- */
+/* ---------- Contenidos: botón Actualizar de cada día y su resultado ---------- */
+.act-btn { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; padding: 0; flex-shrink: 0; border: 0; border-radius: 4px; background: none; color: var(--texto-2); cursor: pointer; transition: background-color .15s var(--curva), color .15s var(--curva); }
+.act-btn:hover:not(:disabled) { background: var(--azul-claro); color: var(--azul); }
+.act-btn:disabled { opacity: .4; cursor: default; }
+.act-btn.activa { opacity: 1; color: var(--azul); }
+.act-btn.activa .ico { animation: girar 1s linear infinite; }
+.act-btn .ico { width: 16px; height: 16px; }
+@keyframes girar { to { transform: rotate(360deg); } }
+/* En el teléfono, el botón está solo en la ventana del día. */
+@media (max-width: 800px) { .act-btn { display: none; } }
 .act-resultado { background: var(--blanco); border: 1px solid var(--borde); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
 .act-resultado p { margin: 0; }
 .act-resultado p + p, .act-resultado details { margin-top: 8px; }
