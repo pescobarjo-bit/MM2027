@@ -178,17 +178,28 @@ async function crearSupabase(cfg) {
     async listarMunicipales({ unidad, desde, hasta, destacados = false, soloFechas = false }) {
       const PAGINA = 1000;
       const filas = [];
+      // El nombre editado solo se usa en los destacados. Sin su columna (supabase/nombres_destacados.sql) se lee igual.
+      let conNombre = destacados;
       for (;;) {
         let q = sb.from('contenidos_municipales')
-          .select(soloFechas ? 'fecha' : 'id, unidad, fecha, hora, copy, enlace, miniatura, destacado');
+          .select(soloFechas ? 'fecha' : `id, unidad, fecha, hora, copy, enlace, miniatura, destacado${conNombre ? ', nombre_destacado' : ''}`);
         if (unidad) q = q.eq('unidad', unidad);
         if (desde) q = q.gte('fecha', desde);
         if (hasta) q = q.lte('fecha', hasta);
         if (destacados) q = q.eq('destacado', true);
-        const pagina = ok(await q.order('fecha').order('hora').order('id').range(filas.length, filas.length + PAGINA - 1));
+        const res = await q.order('fecha').order('hora').order('id').range(filas.length, filas.length + PAGINA - 1);
+        if (conNombre && res.error?.message.includes('nombre_destacado')) { conNombre = false; continue; }
+        const pagina = ok(res);
         filas.push(...pagina);
         if (pagina.length < PAGINA) return filas;
       }
+    },
+    // Nombre de una actividad destacada: null vuelve al texto de la publicación, que nunca se modifica.
+    async nombrarDestacada(id, nombre, municipal) {
+      const { data, error } = await sb.from(municipal ? 'contenidos_municipales' : 'actividades')
+        .update({ nombre_destacado: nombre }).eq('id', id).select('id');
+      if (error?.message.includes('nombre_destacado')) throw new Error('Falta ejecutar supabase/nombres_destacados.sql en Supabase.');
+      if (!ok({ data, error }).length) throw new Error('No tienes permiso para esta acción.');
     },
     async destacarMunicipal(id, destacado) {
       const filas = ok(await sb.from('contenidos_municipales').update({ destacado }).eq('id', id).select('id'));
@@ -337,6 +348,9 @@ function crearDemo() {
         .filter((c) => (!unidad || c.unidad === unidad) && (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta) && (!destacados || c.destacado))
         .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora))
         .map((c) => (soloFechas ? { fecha: c.fecha } : { ...c }));
+    },
+    async nombrarDestacada(id, nombre, municipal) {
+      datos[municipal ? 'municipales' : 'actividades'].find((c) => c.id === id).nombre_destacado = nombre; guardar();
     },
     async destacarMunicipal(id, destacado) { datos.municipales.find((c) => c.id === id).destacado = destacado; guardar(); },
     async actualizarMunicipales() { return { nuevos: 0, revisados: 0 }; },
