@@ -1,13 +1,16 @@
 // =====================================================================
 // Función "metricas" (Supabase Edge Function)
-// Entrega al Dashboard las métricas de Facebook e Instagram
-// del Alcalde, leídas desde Windsor.ai. La clave de Windsor queda solo en
+// Entrega al Dashboard y a la pestaña Métricas las cifras de Facebook e Instagram
+// del Alcalde, y las de Facebook de cada unidad municipal, leídas desde Windsor.ai. La clave de Windsor queda solo en
 // el secreto WINDSOR_API_KEY: nunca llega al navegador.
 //
 // Atiende a cualquier usuario aprobado (lector, editor o admin).
 //
-// POST JSON { desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD' }
+// POST JSON { desde: 'YYYY-MM-DD', hasta: 'YYYY-MM-DD', unidad }
+//   unidad: 'alcalde' (si no viene) o el id de una unidad municipal (ver PAGINAS).
+//   Las unidades solo tienen Facebook conectado: en ellas instagram es null.
 //   -> {
+//        unidad,
 //        rangos: { actual, mes_anterior, anio_anterior },   // { desde, hasta }
 //        facebook:  { totales: { actual, mes_anterior, anio_anterior },  // { vistas, interacciones }
 //                     top_interacciones: [...5], top_vistas: [...5] },
@@ -16,8 +19,8 @@
 //      }
 // Si el período pasa de 62 días, no se compara con el mes anterior (mes_anterior: null).
 //
-// POST JSON { accion: 'seguidores', desde, hasta }
-//   -> { facebook: Punto[], instagram: Punto[], actualizado, errores }
+// POST JSON { accion: 'seguidores', desde, hasta, unidad }
+//   -> { unidad, facebook: Punto[], instagram: Punto[] | null, actualizado, errores }
 //      Punto = { fecha, total, estimado }
 //   Facebook entrega el total de cada día. Instagram solo entrega el total de hoy:
 //   los últimos 30 días se calculan con los que llegaron y se fueron, y cada día
@@ -28,12 +31,24 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 const WINDSOR = 'https://connectors.windsor.ai';
-// Página de Facebook del Alcalde. Windsor.ai también tiene conectadas las páginas municipales:
-// sin este filtro entregaría las publicaciones y las métricas de todas juntas. Instagram tiene
-// una sola cuenta conectada, y sus filas traen otro identificador, así que no se filtra.
-const PAGINA_ALCALDE = '1681373855424114';
-const delAlcalde = (conector: string, filas: Fila[]) =>
-  (conector === 'facebook_organic' ? filas.filter((f) => String(f.account_id) === PAGINA_ALCALDE) : filas);
+// Página de Facebook del Alcalde y de cada unidad municipal (los ids de CONFIG.MUNICIPALES).
+// Windsor.ai las entrega todas juntas: cada consulta se filtra por página. Instagram tiene conectada
+// solo la cuenta del Alcalde, y sus filas traen otro identificador, así que no se filtra ni se
+// consulta para las unidades.
+const ALCALDE = 'alcalde';
+const PAGINAS: Record<string, string> = {
+  [ALCALDE]: '1681373855424114',
+  municipalidad: '269123819901031',
+  seguridad: '107008185668757',
+  deportes: '113166957047778',
+  dideco: '100576938928079',
+  cultura: '679095418616682',
+  salud: '1516533591928012',
+  turismo: '253405971919707',
+  medioambiente: '154278963433247',
+  biblioteca: '1103976676124015',
+  veterinaria: '996551150212479',
+};
 const CACHE_MS = 60 * 60 * 1000; // 1 hora
 const TIEMPO_MAX_MS = 100_000; // tiempo máximo por consulta a Windsor
 const cache = new Map<string, { vence: number; datos: unknown }>();
@@ -48,18 +63,20 @@ const cors = (origin: string) => ({
 type Fila = Record<string, unknown>;
 type Rango = { desde: string; hasta: string };
 
-async function windsor(conector: string, campos: string[], r: Rango): Promise<Fila[]> {
+async function windsor(conector: string, campos: string[], r: Rango, cuenta = ''): Promise<Fila[]> {
   const clave = Deno.env.get('WINDSOR_API_KEY');
   if (!clave) throw new Error('Falta el secreto WINDSOR_API_KEY en Supabase.');
   const url = `${WINDSOR}/${conector}?` + new URLSearchParams({
     api_key: clave, date_from: r.desde, date_to: r.hasta, fields: ['account_id', ...campos].join(','),
+    ...(cuenta ? { select_accounts: cuenta } : {}),
   });
   let res: Response;
   try {
     res = await fetch(url, { signal: AbortSignal.timeout(TIEMPO_MAX_MS) });
   } catch (e) {
     if ((e as Error).name === 'TimeoutError') throw new Error(`Windsor.ai (${conector}) tardó más de ${TIEMPO_MAX_MS / 1000} segundos.`);
-    throw e;
+    // El mensaje original puede traer la dirección con la clave: no se reenvía.
+    throw new Error(`No se pudo conectar con Windsor.ai (${conector}).`);
   }
   const txt = await res.text();
   let j: { data?: Fila[]; error?: string; message?: string } = {};
@@ -68,7 +85,13 @@ async function windsor(conector: string, campos: string[], r: Rango): Promise<Fi
     const detalle = j.error || j.message || txt.slice(0, 160);
     throw new Error(`Windsor.ai (${conector}) respondió ${res.status}: ${detalle}`);
   }
-  return delAlcalde(conector, j.data);
+  return j.data;
+}
+
+// Filas de Facebook de una sola página.
+async function facebook(unidad: string, campos: string[], r: Rango): Promise<Fila[]> {
+  const filas = await windsor('facebook_organic', campos, r, PAGINAS[unidad]);
+  return filas.filter((f) => String(f.account_id) === PAGINAS[unidad]);
 }
 
 // --- Fechas -----------------------------------------------------------
@@ -112,7 +135,8 @@ type Publicacion = {
 };
 const recorte = (s: unknown) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 140);
 
-async function calcular(actual: Rango) {
+async function calcular(actual: Rango, unidad: string) {
+  const conInstagram = unidad === ALCALDE;
   // En un período largo, "el mes anterior" se traslapa con el actual: no se compara ni se consulta.
   const largo = sumarDias(actual.desde, 62) < actual.hasta;
   const rangos: Record<string, Rango> = {
@@ -125,20 +149,20 @@ async function calcular(actual: Rango) {
     try { return await p; } catch (e) { errores.push((e as Error).message); return null; }
   };
   // Un pedido por período: consultas más chicas y más rápidas.
-  const diario = async (conector: string, campos: string[]) => {
+  const diario = async (leer: (r: Rango) => Promise<Fila[]>) => {
     const claves = Object.keys(rangos);
-    const partes = await Promise.all(claves.map((k) => seguro(windsor(conector, ['date', ...campos], rangos[k]))));
+    const partes = await Promise.all(claves.map((k) => seguro(leer(rangos[k]))));
     if (partes.every((x) => x === null)) return null;
     return Object.fromEntries(claves.map((k, i) => [k, partes[i]])) as Record<string, Fila[] | null>;
   };
 
   const [fbDia, igDia, fbPosts, igPosts] = await Promise.all([
-    diario('facebook_organic', ['page_impressions', 'page_post_engagements']),
-    diario('instagram', ['views', 'total_interactions']),
-    seguro(windsor('facebook_organic', ['post_id', 'post_created_time', 'post_message_oneline', 'permalink_url',
+    diario((r) => facebook(unidad, ['date', 'page_impressions', 'page_post_engagements'], r)),
+    conInstagram ? diario((r) => windsor('instagram', ['date', 'views', 'total_interactions'], r)) : null,
+    seguro(facebook(unidad, ['post_id', 'post_created_time', 'post_message_oneline', 'permalink_url',
       'post_engagements', 'post_impressions', 'full_picture'], actual)),
-    seguro(windsor('instagram', ['media_id', 'timestamp', 'media_caption', 'media_permalink', 'media_type',
-      'media_engagement', 'media_views', 'media_thumbnail_url', 'media_url'], actual)),
+    conInstagram ? seguro(windsor('instagram', ['media_id', 'timestamp', 'media_caption', 'media_permalink', 'media_type',
+      'media_engagement', 'media_views', 'media_thumbnail_url', 'media_url'], actual)) : null,
   ]);
   if (!fbDia && !igDia && !fbPosts && !igPosts) throw new Error(errores[0] || 'Windsor.ai no entregó datos.');
 
@@ -165,6 +189,7 @@ async function calcular(actual: Rango) {
   }));
 
   return {
+    unidad,
     rangos: { mes_anterior: null, ...rangos },
     facebook: {
       totales: fbDia ? totales(fbDia, 'page_impressions', 'page_post_engagements') : null,
@@ -172,12 +197,12 @@ async function calcular(actual: Rango) {
       top_interacciones: top(fb, 'interacciones'),
       top_vistas: top(fb, 'vistas'),
     },
-    instagram: {
+    instagram: conInstagram ? {
       totales: igDia ? totales(igDia, 'views', 'total_interactions') : null,
       publicaciones: ig.length,
       top_interacciones: top(ig, 'interacciones'),
       top_vistas: top(ig, 'vistas'),
-    },
+    } : null,
     actualizado: new Date().toISOString(),
     errores,
   };
@@ -186,8 +211,8 @@ async function calcular(actual: Rango) {
 // --- Seguidores por día ------------------------------------------------
 type Punto = { fecha: string; total: number; estimado: boolean };
 
-async function seguidoresFacebook(r: Rango): Promise<Punto[]> {
-  const filas = await windsor('facebook_organic', ['date', 'page_follows'], r);
+async function seguidoresFacebook(r: Rango, unidad: string): Promise<Punto[]> {
+  const filas = await facebook(unidad, ['date', 'page_follows'], r);
   return filas.filter((f) => num(f.page_follows) > 0)
     .map((f) => ({ fecha: String(f.date), total: num(f.page_follows), estimado: false }));
 }
@@ -234,15 +259,16 @@ async function seguidoresInstagram(db: SupabaseClient, r: Rango, avisos: string[
   return [...puntos.values()].filter((p) => dentro(p.fecha, r)).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
 }
 
-async function seguidores(db: SupabaseClient, r: Rango) {
+async function seguidores(db: SupabaseClient, r: Rango, unidad: string) {
   const errores: string[] = [];
   const seguro = async (p: Promise<Punto[]>) => {
     try { return await p; } catch (e) { errores.push((e as Error).message); return []; }
   };
   const [facebook, instagram] = await Promise.all([
-    seguro(seguidoresFacebook(r)), seguro(seguidoresInstagram(db, r, errores)),
+    seguro(seguidoresFacebook(r, unidad)),
+    unidad === ALCALDE ? seguro(seguidoresInstagram(db, r, errores)) : null,
   ]);
-  return { facebook, instagram, actualizado: new Date().toISOString(), errores };
+  return { unidad, facebook, instagram, actualizado: new Date().toISOString(), errores };
 }
 
 Deno.serve(async (req) => {
@@ -260,13 +286,16 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Tu cuenta aún no tiene acceso a las métricas.' }), { status: 403, headers: h });
     }
 
-    const { accion, desde, hasta, refrescar } = await req.json();
+    const { accion, desde, hasta, refrescar, unidad = ALCALDE } = await req.json();
     if (!valida(desde) || !valida(hasta) || desde > hasta) throw new Error('Fechas no válidas.');
-    const llave = `${accion || 'metricas'}|${desde}|${hasta}`;
+    if (!Object.hasOwn(PAGINAS, unidad)) throw new Error('Unidad no válida.');
+    const llave = `${accion || 'metricas'}|${unidad}|${desde}|${hasta}`;
     const enCache = cache.get(llave);
     if (!refrescar && enCache && enCache.vence > Date.now()) return new Response(JSON.stringify(enCache.datos), { headers: h });
 
-    const datos = accion === 'seguidores' ? await seguidores(admin, { desde, hasta }) : await calcular({ desde, hasta });
+    const datos = accion === 'seguidores'
+      ? await seguidores(admin, { desde, hasta }, unidad)
+      : await calcular({ desde, hasta }, unidad);
     if (!datos.errores.length) cache.set(llave, { vence: Date.now() + CACHE_MS, datos });
     return new Response(JSON.stringify(datos), { headers: h });
   } catch (e) {

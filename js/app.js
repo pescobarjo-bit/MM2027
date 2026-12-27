@@ -378,7 +378,7 @@ async function router() {
     inicio: vistaInicio, roles: vistaRoles,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
-    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: (v) => vistaMetricas(v, sub),
     municipales: (v) => vistaMunicipales(v, sub), destacadas: vistaDestacadas,
   };
   const fn = vistas[ruta] || vistaInicio;
@@ -517,42 +517,52 @@ function listaTop(titulo, lista, campo, clase) {
     </div>`;
 }
 
-async function pintarMetricas(cont, p, refrescar = false) {
+// Las unidades municipales solo tienen Facebook conectado en Windsor.ai. La versión anterior de la función
+// no conoce las unidades y respondería con las cifras del Alcalde: se avisa en vez de mostrarlas.
+function revisarUnidad(datos, unidad) {
+  if (unidad && datos.unidad !== unidad.id) throw new Error('Falta publicar la nueva versión de la función "metricas" en Supabase.');
+}
+
+// "unidad": unidad municipal (CONFIG.MUNICIPALES); sin ella, las redes del Alcalde.
+async function pintarMetricas(cont, p, unidad = null, refrescar = false) {
   if (!cont) return;
   const hasta = iso(p.fin < hoy() ? p.fin : hoy());
   const desde = iso(p.ini);
-  const titulo = `<h2>Redes sociales <small>${p.sub}</small></h2>`;
+  const nombre = unidad ? unidad.nombre : 'Redes sociales';
+  const titulo = `<h2>${esc(nombre)} <small>${p.sub}</small></h2>`;
   try {
     // Si Windsor.ai no responde en 2 minutos, se avisa en vez de quedar cargando.
     const m = await Promise.race([
-      state.db.metricas({ desde, hasta, refrescar }),
+      state.db.metricas({ desde, hasta, refrescar, unidad: unidad?.id }),
       new Promise((_, no) => setTimeout(() => no(new Error('Windsor.ai no respondió en 2 minutos. Presiona Actualizar para reintentar.')), 120000)),
     ]);
     if (!cont.isConnected) return;
+    revisarUnidad(m, unidad);
+    const ig = m.instagram;
     const r = m.rangos;
     if (p.tipo === 'anio') r.mes_anterior = null; // se traslapa con el año en curso
     cont.innerHTML = `
       <div class="met-cab">
-        <h2>Redes sociales</h2>
+        <h2>${esc(nombre)}</h2>
         <span class="item-sub">${esc(fechaRango(r.actual))} · comparado con ${r.mes_anterior ? `${esc(fechaRango(r.mes_anterior))} y ` : ''}${esc(fechaRango(r.anio_anterior))}</span>
         <button class="btn-link" id="met-refrescar" title="Volver a consultar Windsor.ai">Actualizar</button>
       </div>
       ${m.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
       ${(m.errores || []).length ? `<div class="alerta">Algunos datos no se pudieron leer: ${esc(m.errores.join(' · '))}</div>` : ''}
-      <div class="met-redes">
+      <div class="met-redes ${ig ? '' : 'una'}">
         ${tarjetaRed('Facebook', 'met-fb', m.facebook, r)}
-        ${tarjetaRed('Instagram', 'met-ig', m.instagram, r)}
+        ${ig ? tarjetaRed('Instagram', 'met-ig', ig, r) : ''}
       </div>
       <div class="met-tops">
         ${listaTop('Top 5 interacciones · Facebook', m.facebook.top_interacciones, 'interacciones', 'met-fb')}
-        ${listaTop('Top 5 interacciones · Instagram', m.instagram.top_interacciones, 'interacciones', 'met-ig')}
+        ${ig ? listaTop('Top 5 interacciones · Instagram', ig.top_interacciones, 'interacciones', 'met-ig') : ''}
         ${listaTop('Top 5 visualizaciones · Facebook', m.facebook.top_vistas, 'vistas', 'met-fb')}
-        ${listaTop('Top 5 visualizaciones · Instagram', m.instagram.top_vistas, 'vistas', 'met-ig')}
+        ${ig ? listaTop('Top 5 visualizaciones · Instagram', ig.top_vistas, 'vistas', 'met-ig') : ''}
       </div>
       <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). Los Top 5 consideran las publicaciones hechas en el período. Visualizaciones de Facebook = impresiones de la página. Datos del día de hoy pueden estar incompletos. Consultado ${new Date(m.actualizado).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}.</p>`;
     $('#met-refrescar', cont).onclick = () => {
       cont.innerHTML = `${titulo}<div class="cargando">Consultando Windsor.ai…</div>`;
-      pintarMetricas(cont, p, true);
+      pintarMetricas(cont, p, unidad, true);
     };
   } catch (e) {
     if (!cont.isConnected) return;
@@ -560,7 +570,7 @@ async function pintarMetricas(cont, p, refrescar = false) {
       <button class="btn btn-sec" id="met-reintentar">Reintentar</button>`;
     $('#met-reintentar', cont).onclick = () => {
       cont.innerHTML = `${titulo}<div class="cargando">Consultando Windsor.ai…</div>`;
-      pintarMetricas(cont, p, true);
+      pintarMetricas(cont, p, unidad, true);
     };
   }
 }
@@ -676,41 +686,53 @@ async function pintarPeriodo(cont, p) {
 }
 
 // ---------------------------------------------------------------------
-// MÉTRICAS (ruta #/metricas): seguidores por día, un gráfico por red
+// MÉTRICAS (ruta #/metricas/<unidad>): totales, Top 5 y seguidores por día del Alcalde o de una unidad municipal
 // ---------------------------------------------------------------------
 // Sin "Próximo mes": los seguidores solo existen hasta hoy.
 const PERIODOS_MET = Object.fromEntries(Object.entries(PERIODOS_DASH).filter(([k]) => k !== 'mes_proximo'));
-function vistaMetricas(v) {
+function vistaMetricas(v, sub) {
+  const unidad = CONFIG.MUNICIPALES.find((u) => u.id === sub) || null; // sin unidad: el Alcalde
+  const pestanas = [{ ...CONFIG.RED_ALCALDE, id: '' }, ...CONFIG.MUNICIPALES];
   v.innerHTML = `
-  <header class="vista-cab"><div><h1>Métricas</h1><p class="sub">Seguidores de las redes del Alcalde</p></div></header>
+  <header class="vista-cab"><div><h1>Métricas</h1><p class="sub">${unidad
+    ? `Facebook de ${esc(unidad.nombre)}. Su Instagram no está conectado en Windsor.ai` : 'Facebook e Instagram del Alcalde'}</p></div></header>
+  <div class="tabs" role="navigation" aria-label="Red">${pestanas.map((u) => {
+    const activa = u.id === (unidad?.id || '');
+    return `<a class="tab ${activa ? 'activo' : ''}" style="${muniColor(u)}" href="#/metricas${u.id && `/${u.id}`}" ${activa ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`;
+  }).join('')}</div>
   ${periodosHTML(PERIODOS_MET)}`;
   conPeriodos(v, 'metricasPeriodo', (cont, p) => {
-    cont.innerHTML = '<section class="panel metricas" id="seguidores"></section>';
-    pintarSeguidores($('#seguidores', cont), p);
+    cont.innerHTML = `
+    <section class="panel metricas" id="metricas"><h2>${esc(unidad ? unidad.nombre : 'Redes sociales')} <small>${p.sub}</small></h2>
+      <div class="cargando">Cargando métricas… La primera consulta puede tardar hasta un par de minutos.</div></section>
+    <section class="panel metricas" id="seguidores"></section>`;
+    pintarMetricas($('#metricas', cont), p, unidad);
+    pintarSeguidores($('#seguidores', cont), p, unidad);
   });
 }
 
-async function pintarSeguidores(cont, p, refrescar = false) {
+async function pintarSeguidores(cont, p, unidad = null, refrescar = false) {
   const titulo = `<h2>Seguidores por día <small>${p.sub}</small></h2>`;
-  cont.innerHTML = `${titulo}<div class="cargando">Cargando seguidores de Facebook e Instagram…</div>`;
+  cont.innerHTML = `${titulo}<div class="cargando">Cargando seguidores…</div>`;
   try {
-    const s = await state.db.seguidores({ desde: iso(p.ini), hasta: iso(p.fin < hoy() ? p.fin : hoy()), refrescar });
+    const s = await state.db.seguidores({ desde: iso(p.ini), hasta: iso(p.fin < hoy() ? p.fin : hoy()), refrescar, unidad: unidad?.id });
     if (!cont.isConnected) return;
     // La versión anterior de la función responde las métricas, sin seguidores por día.
     if (!Array.isArray(s.facebook)) throw new Error('Falta publicar la nueva versión de la función "metricas" en Supabase.');
+    revisarUnidad(s, unidad);
     cont.innerHTML = `${titulo}
       ${s.demo ? '<div class="alerta info">Modo demo: estas cifras son de ejemplo.</div>' : ''}
       ${s.errores.length ? `<div class="alerta">Algunos datos no se pudieron leer: ${esc(s.errores.join(' · '))}</div>` : ''}
-      <div class="seg-redes"><div class="seg-red" id="seg-fb"></div><div class="seg-red" id="seg-ig"></div></div>
+      <div class="seg-redes ${s.instagram ? '' : 'una'}"><div class="seg-red" id="seg-fb"></div>${s.instagram ? '<div class="seg-red" id="seg-ig"></div>' : ''}</div>
       <p class="item-sub met-nota">Fuente: Windsor.ai (Meta). El eje vertical no parte de cero, para que se note el cambio de cada día.${
-        s.instagram.some((x) => x.estimado) ? ' En Instagram, la línea punteada es un cálculo aproximado con los que llegaron y se fueron cada día.' : ''}</p>`;
+        s.instagram?.some((x) => x.estimado) ? ' En Instagram, la línea punteada es un cálculo aproximado con los que llegaron y se fueron cada día.' : ''}</p>`;
     graficoSeguidores($('#seg-fb', cont), 'Facebook', s.facebook, p);
-    graficoSeguidores($('#seg-ig', cont), 'Instagram', s.instagram, p);
+    if (s.instagram) graficoSeguidores($('#seg-ig', cont), 'Instagram', s.instagram, p);
   } catch (e) {
     if (!cont.isConnected) return;
     cont.innerHTML = `${titulo}<div class="alerta">No se pudieron cargar los seguidores: ${esc(e.message)}</div>
       <button class="btn btn-sec" id="seg-reintentar">Reintentar</button>`;
-    $('#seg-reintentar', cont).onclick = () => pintarSeguidores(cont, p, true);
+    $('#seg-reintentar', cont).onclick = () => pintarSeguidores(cont, p, unidad, true);
   }
 }
 

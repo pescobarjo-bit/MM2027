@@ -53,6 +53,13 @@ De dónde sale cada dato:
 - **Instagram** entrega solo el total de hoy (`followers_count`) y los movimientos de los últimos 30 días. Con los que llegaron (`follower_count_1d`) y los que se fueron (`follows_and_unfollows` menos los que llegaron) la función calcula los días anteriores. Esos días se ven con línea punteada y el signo ≈.
 - Los gráficos se ven en la pestaña **Métricas**. Cada vez que alguien abre el Dashboard o Métricas, la función guarda los días de Instagram en la tabla. El historial crece desde la primera consulta. Si nadie abre ninguna de las dos durante más de 28 días, los días anteriores a ese plazo quedan sin dato.
 
+## 6. Activar las métricas de cada unidad municipal
+
+La pestaña **Métricas** tiene una subpestaña por unidad. Para que funcionen hay que volver a publicar la función, igual que en el paso 5.2. No hay que ejecutar SQL ni agregar secretos.
+
+- De cada unidad se ve solo **Facebook**, porque en Windsor.ai no están conectadas sus cuentas de Instagram.
+- Si la función no está actualizada, las subpestañas de las unidades muestran el aviso «Falta publicar la nueva versión de la función "metricas"». Las métricas del Alcalde siguen funcionando.
+
 ## Qué muestra
 
 | Dato | Facebook | Instagram |
