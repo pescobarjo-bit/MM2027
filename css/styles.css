@@ -405,7 +405,7 @@ nav a.activo { background: var(--azul-osc); }
 .redes-titulo { margin: 28px 0 16px; font-size: 20px; }
 .red-ir { margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 500; color: var(--azul); }
 
-/* ---------- Repositorio de material ---------- */
+/* ---------- Material en Drive ---------- */
 .materiales-ficha { border-top: 1px solid var(--borde); margin-top: 8px; padding-top: 12px; }
 .materiales-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .btn-mini-texto { padding: 4px 12px; font-size: 13px; }

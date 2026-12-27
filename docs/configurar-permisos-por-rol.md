@@ -14,7 +14,7 @@ Hazlo **antes** del merge. Toma unos 2 minutos y no modifica datos.
 | Tarea | Lector | Editor | Administrador |
 | --- | --- | --- | --- |
 | Ver los feriados legales de los funcionarios | No | Sí | Sí |
-| Ver el Repositorio, su material y sus carpetas | No | Sí | Sí |
+| Ver el material en Drive y sus carpetas | No | Sí | Sí |
 | Enviar material por WhatsApp, copiar el copy o el enlace para medios | No | Sí | Sí |
 | Exportar a CSV | No | Sí | Sí |
 | Crear, editar y eliminar actividades | No | No | Sí |

@@ -59,7 +59,6 @@ const state = {
   perfil: null,
   efemerides: [],
   cache: new Map(),
-  repo: { destino: 'redes', q: '' },
   dest: { vista: 'gantt', q: '', red: '', anio: '', mes: '' }, // Actividades destacadas
   hist: {
     actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
@@ -76,9 +75,9 @@ const state = {
 };
 const puedeEditar = () => ['editor', 'admin'].includes(state.perfil?.rol);
 const esAdmin = () => state.perfil?.rol === 'admin';
-// El Lector no ve el Repositorio ni su material, ni los feriados legales, y no exporta a CSV.
+// El Lector no ve el material en Drive ni los feriados legales, y no exporta a CSV.
 // Las mismas reglas están en RLS (supabase/permisos_por_rol.sql).
-const veRepositorio = () => puedeEditar();
+const veMaterial = () => puedeEditar();
 const veFeriadosLegales = () => puedeEditar();
 // Un editor crea, edita y elimina contenidos. Las actividades solo las gestiona un administrador.
 const puedeEditarTipo = (tipo) => esAdmin() || (puedeEditar() && tipo === 'contenido');
@@ -272,7 +271,6 @@ function renderShell() {
     ['municipales', 'Contenidos Municipales'],
     ['destacadas', 'Actividades destacadas'],
     ['efemerides', 'Efemérides'],
-    ...(veRepositorio() ? [['repositorio', 'Repositorio']] : []),
     ['redes', 'Redes'],
     ['metricas', 'Métricas'],
   ];
@@ -342,12 +340,12 @@ async function router() {
   ruta ||= 'inicio';
   if (ruta === 'dashboard' || ruta === 'calendario') ruta = 'inicio'; // enlaces antiguos
   if (ruta === 'usuarios' && !esAdmin()) ruta = 'inicio';
-  if (ruta === 'repositorio' && !veRepositorio()) ruta = 'inicio';
+  if (ruta === 'repositorio') ruta = 'contenidos'; // enlace antiguo: el material está en cada ficha
   const vistas = {
     inicio: vistaInicio,
     actividades: (v) => vistaHistorico(v, 'actividad'), contenidos: (v) => vistaHistorico(v, 'contenido'),
     historico: (v) => vistaHistorico(v, 'actividad'),
-    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas, repositorio: vistaRepositorio,
+    efemerides: vistaEfemerides, usuarios: vistaUsuarios, turnos: vistaTurnos, redes: vistaRedes, metricas: vistaMetricas,
     municipales: (v) => vistaMunicipales(v, sub), destacadas: vistaDestacadas,
   };
   const fn = vistas[ruta] || vistaInicio;
@@ -1794,7 +1792,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const rango = enCal ? { desde: `${anioCal}-01-01`, hasta: `${anioCal}-12-31`, orden: 'asc' } : enDest ? { orden: 'desc' } : esCont ? { desde: f.desde || undefined, hasta, orden: 'desc' } : rangoPeriodo(f);
   const [todasTipos, materiales, destMuni] = await Promise.all([
     state.db.listarActividades(rango),
-    (esCont || enCal) && veRepositorio() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
+    (esCont || enCal) && veMaterial() ? state.db.listarMateriales().catch(() => []) : Promise.resolve([]),
     // Si fallan, el calendario de Actividades se muestra igual.
     !esCont && enCal ? state.db.listarMunicipales({ desde: rango.desde, hasta: rango.hasta, destacados: true })
       .catch((e) => { toast(`No se pudieron leer los destacados municipales. ${e.message}`, 'error'); return []; }) : [],
@@ -1817,7 +1815,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   v.innerHTML = `
   <header class="vista-cab">
     <div><h1>${esCont ? 'Contenidos Mario Meza' : 'Actividades'}</h1><p class="sub">${esCont
-      ? `Publicaciones de las redes del Alcalde, con sus enlaces${veRepositorio() ? ' y su material en Drive' : ''}`
+      ? `Publicaciones de las redes del Alcalde, con sus enlaces${veMaterial() ? ' y su material en Drive' : ''}`
       : 'Registro de actividades de la administración'}</p></div>
     <div class="cab-acciones">
       ${puedeEditar() ? '<button class="btn btn-sec" id="btn-csv">Exportar CSV</button>' : ''}
@@ -1865,13 +1863,13 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const estadoTd = (a) => `<td>${estadoTag(a)}</td>`;
 
   const cab = esCont
-    ? '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Red</th><th>Responsable</th><th>Estado</th><th>Publicaciones</th>' + (veRepositorio() ? '<th>Drive</th>' : '')
+    ? '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Red</th><th>Responsable</th><th>Estado</th><th>Publicaciones</th>' + (veMaterial() ? '<th>Drive</th>' : '')
     : '<th>Fecha</th><th>Título</th><th>Categoría</th><th>Lugar</th><th>Responsable</th><th>Estado</th>';
-  const ncol = esCont ? (veRepositorio() ? 8 : 7) : 6;
+  const ncol = esCont ? (veMaterial() ? 8 : 7) : 6;
   const fila = (a) => esCont
     ? `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
        <td>${esc(canalesDe(a).join(', '))}</td><td>${esc(a.responsable || '')}</td>${estadoTd(a)}
-       <td class="nowrap">${enlaces(a)}</td>${veRepositorio() ? `<td class="nowrap">${drive(a)}</td>` : ''}`
+       <td class="nowrap">${enlaces(a)}</td>${veMaterial() ? `<td class="nowrap">${drive(a)}</td>` : ''}`
     : `${fechaTd(a)}<td><b>${esc(a.titulo)}</b></td><td>${esc(a.categoria || '')}</td>
        <td>${esc(a.lugar || '')}</td><td>${esc(responsableDe(a))}</td>${estadoTd(a)}`;
 
@@ -2023,7 +2021,7 @@ async function vistaUsuarios(v) {
   <div class="roles-info">
     <div><b>Administrador</b> Todo, incluidos usuarios, actividades, turnos, feriados legales y efemérides.</div>
     <div><b>Editor</b> Ve todo, salvo los usuarios. Crea, edita y elimina contenidos, y sube material. No modifica actividades, efemérides ni turnos.</div>
-    <div><b>Lector</b> Ve el Dashboard, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el Repositorio ni los feriados legales.</div>
+    <div><b>Lector</b> Ve el Dashboard, los turnos, las actividades, los contenidos, las efemérides y las redes. No modifica ni exporta, y no ve el material en Drive ni los feriados legales.</div>
     <div><b>Pendiente</b> Sin acceso hasta que se le asigne un rol.</div>
   </div>
   <div class="tabla-wrap"><table class="tabla">
@@ -2183,9 +2181,9 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
           ${lectura && a[e.campo] ? `<a class="enlace-abrir" href="${esc(a[e.campo])}" target="_blank" rel="noopener">Abrir en ${esc(e.red)}</a>` : ''}`).join('')}
         ${a.enlace ? `<p class="item-sub">Enlace anterior: <a href="${esc(a.enlace)}" target="_blank" rel="noopener">${esc(a.enlace)}</a></p>` : ''}
       </fieldset>
-      ${!veRepositorio() || (nuevo && !puedeSubir) ? '' : `
+      ${!veMaterial() || (nuevo && !puedeSubir) ? '' : `
       <section class="materiales-ficha">
-        <div class="materiales-cab"><b>Material en el repositorio</b>
+        <div class="materiales-cab"><b>Material en Drive</b>
           ${puedeSubir ? `<button type="button" class="btn btn-sec btn-mini-texto" data-subir>${icono('subir')} Subir material</button>` : ''}</div>
         <div id="act-materiales"><div class="item-sub">${nuevo ? 'Al presionar «Subir material», primero se guarda la ficha' : 'Cargando…'}</div></div>
       </section>`}`,
@@ -2237,7 +2235,7 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
     }
   });
 
-  if (!nuevo && veRepositorio()) {
+  if (!nuevo && veMaterial()) {
     state.db.listarMateriales({ actividad_id: a.id }).then((lista) => {
       const cont = $('#act-materiales');
       if (!cont) return;
@@ -2248,7 +2246,7 @@ function abrirActividad(a, fechaInicial, tipoInicial, soloConsulta = false) {
 }
 
 // ---------------------------------------------------------------------
-// REPOSITORIO: subida a Google Drive, copy y envío por WhatsApp
+// MATERIAL: subida a Google Drive, copy y envío por WhatsApp
 // ---------------------------------------------------------------------
 const tamanoTxt = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
 
@@ -2414,34 +2412,6 @@ function enlazarMateriales(cont, lista) {
       try { await state.db.eliminarMaterial(m.id); el.remove(); toast('Quitado de la lista.'); } catch (e) { toast(e.message, 'error'); }
     };
   });
-}
-
-async function vistaRepositorio(v) {
-  const f = state.repo;
-  let lista = [];
-  let error = null;
-  try { lista = await state.db.listarMateriales(); } catch (e) { error = e.message; }
-  v.innerHTML = `
-  <header class="vista-cab"><div><h1>Repositorio</h1><p class="sub">Material de cada actividad guardado en Google Drive</p></div></header>
-  ${error ? `<div class="alerta error">El repositorio aún no está activado: ${esc(error)}</div>` : ''}
-  <div class="tabs">
-    ${Object.entries(DESTINOS).map(([k, n]) => `<button class="tab ${f.destino === k ? 'activo' : ''}" data-destino="${k}">${esc(n)} <small>(${lista.filter((m) => m.destino === k).length})</small></button>`).join('')}
-  </div>
-  <div class="filtros"><input type="search" id="repo-q" placeholder="Buscar actividad, copy o archivo" aria-label="Buscar" value="${esc(f.q)}"></div>
-  <p class="sub">Para subir material, crea o abre una actividad o un contenido y usa <b>Subir material</b>.</p>
-  <div id="repo-lista"></div>`;
-  const pintar = () => {
-    const q = f.q.trim().toLowerCase();
-    const res = lista.filter((m) => m.destino === f.destino && (!q ||
-      [m.actividad?.titulo, m.copy, m.subido_por, ...(m.archivos || []).map((x) => x.nombre)].some((x) => x && x.toLowerCase().includes(q))))
-      .sort((a, b) => (b.actividad?.fecha || '').localeCompare(a.actividad?.fecha || '') || b.creado_en.localeCompare(a.creado_en));
-    const cont = $('#repo-lista');
-    cont.innerHTML = res.length ? res.map(materialHTML).join('') : vacio('No hay material en este repositorio todavía');
-    enlazarMateriales(cont, res);
-  };
-  pintar();
-  $$('[data-destino]').forEach((t) => t.addEventListener('click', () => { f.destino = t.dataset.destino; router(); }));
-  $('#repo-q').addEventListener('input', (e) => { f.q = e.target.value; pintar(); });
 }
 
 function abrirEfemeride(e) {
