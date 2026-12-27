@@ -1095,10 +1095,9 @@ function calendarioMes(lista, mes, tipo, destacados = []) {
   const hISO = iso(hoy());
 
   const item = (a) => (esCont ? contFicha(a) : `
-    <button class="cont-item tipo-${a.tipo} estado-${a.estado}" data-cont="${a.id}" title="${esc(a.titulo)}">
-      <span class="cont-meta">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
-      <span class="cont-titulo">${esc(a.titulo)}</span>
-      ${estadoTag(a)}
+    <button class="cont-item dest-item tipo-${a.tipo} estado-${a.estado}" data-cont="${a.id}" style="${muniColor(CONFIG.RED_ALCALDE)}" title="${esc(`${CONFIG.RED_ALCALDE.nombre}: ${a.titulo}`)}">
+      <span class="dest-red">${esc(CONFIG.RED_ALCALDE.nombre)}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}</span>
+      <span class="dest-cuerpo"><span class="cont-titulo">${esc(a.titulo)}</span>${estadoTag(a)}</span>
     </button>`);
   const celda = (d) => {
     const f = iso(d);
@@ -1316,7 +1315,7 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
     <article class="dia-cont ${a.id === elegido ? 'elegido' : ''}" data-ficha="${a.id}">
       <div class="dia-cuerpo">
       <div class="dia-info">
-      <div class="item-meta">${(esCont ? redesDe(a) : []).map(logoRed).join('')}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
+      <div class="item-meta">${esCont ? redesDe(a).map(logoRed).join('') : `<span class="tag dest-tag" style="${muniColor(CONFIG.RED_ALCALDE)}">${esc(CONFIG.RED_ALCALDE.nombre)}</span>`}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
         ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}${seccion && seccion !== a.categoria ? `<span class="tag">${esc(seccion)}</span>` : ''}${responsableDe(a) ? `<span class="tag">${esc(responsableDe(a))}</span>` : ''}${estadoTag(a)}</div>
       <h4>${esc(a.titulo)}</h4>
       ${!esCont && a.lugar ? `<p class="item-sub">${esc(a.lugar)}</p>` : ''}
