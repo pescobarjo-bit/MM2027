@@ -391,7 +391,7 @@ nav a.activo { background: var(--azul-osc); }
 .enlace-abrir { display: inline-block; font-size: 13px; margin: -8px 0 8px; }
 
 /* ---------- Redes ---------- */
-.redes-fila { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+.redes-fila { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .redes-fila .red-card { padding: 16px 4px; }
 .redes-fila .red-usuario { font-size: 12px; overflow-wrap: anywhere; }
 .redes-muni { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
