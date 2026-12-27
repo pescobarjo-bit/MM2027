@@ -1637,7 +1637,7 @@ function rangoPeriodo(f, h = hoy()) {
 }
 
 // Carta Gantt de un año, o de un mes de ese año: una fila por destacada, agrupadas por unidad.
-// En el año, la barra parte en el día de la publicación y lleva la fecha. En el mes ocupa justo ese día. Sin hora: Pablo pidió quitarla.
+// En el año, la barra ocupa solo la columna de su mes y lleva la fecha. En el mes ocupa justo su día. Sin hora: Pablo pidió quitarla.
 function ganttDest(lista, anio, mes) {
   const ini = new Date(anio, mes ? Number(mes) - 1 : 0, 1);
   const fin = mes ? new Date(anio, Number(mes), 1) : new Date(Number(anio) + 1, 0, 1);
@@ -1652,14 +1652,13 @@ function ganttDest(lista, anio, mes) {
     : MESES.map((m, i) => ({ n: dias(new Date(anio, i, 1), new Date(anio, i + 1, 1)), texto: cap(m.slice(0, 3)), mes: String(i + 1).padStart(2, '0'), clase: '', titulo: `Ver ${m}` }));
   const cols = `grid-template-columns:${columnas.map((c) => `${c.n}fr`).join(' ')}`;
   const barra = (c) => {
-    const d = dias(ini, parse(c.fecha));
-    const x = `left:${(d / total) * 100}%`;
-    return mes
-      ? `<span class="gantt-barra gantt-dia" style="${x};width:${100 / total}%"></span>`
-      : `<span class="gantt-barra" style="${x}">${Number(c.fecha.slice(8))} ${MESES[Number(c.fecha.slice(5, 7)) - 1].slice(0, 3)}</span>`;
+    const f = parse(c.fecha);
+    const m = f.getMonth();
+    const [desde, ancho] = mes ? [f, 1] : [new Date(anio, m, 1), columnas[m].n];
+    return `<span class="gantt-barra" style="left:${(dias(ini, desde) / total) * 100}%;width:${(ancho / total) * 100}%">${mes ? '' : `${f.getDate()} ${MESES[m].slice(0, 3)}`}</span>`;
   };
   return `
-  <div class="gantt ${mes ? '' : 'anual'}" tabindex="0" role="region" aria-label="Carta Gantt de actividades destacadas, ${mes ? `${MESES[Number(mes) - 1]} de ` : ''}${anio}"><div class="gantt-int">
+  <div class="gantt" tabindex="0" role="region" aria-label="Carta Gantt de actividades destacadas, ${mes ? `${MESES[Number(mes) - 1]} de ` : ''}${anio}"><div class="gantt-int">
     <div class="gantt-cab"><span class="gantt-nom">${mes ? nombreMes(ini) : anio}</span><div class="gantt-cols" style="${cols}">${columnas.map((c) => (c.mes
       ? `<button type="button" data-gantt-mes="${c.mes}" title="${c.titulo}">${c.texto}</button>`
       : `<span class="${c.clase}" title="${esc(c.titulo)}">${c.texto}</span>`)).join('')}</div></div>
