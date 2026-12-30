@@ -52,7 +52,7 @@ const hora = (h) => (h ? h.slice(0, 5) : '');
 // ---------------------------------------------------------------------
 // Búsqueda por palabras clave (Contenidos Mario Meza y Contenidos Municipales)
 // ---------------------------------------------------------------------
-// Muchas publicaciones usan letras Unicode en negrita o cursiva (𝗺𝗮𝘀𝗰𝗼𝘁𝗮𝘀): aquí todo pasa a letra simple,
+// Algunas publicaciones usan letras Unicode en negrita o cursiva (𝗺𝗮𝘀𝗰𝗼𝘁𝗮𝘀): aquí todo pasa a letra simple,
 // en minúscula y sin tildes. La ñ se conserva, para no confundir «año» con «ano».
 const letras = new Map();
 function letraSimple(c) {
