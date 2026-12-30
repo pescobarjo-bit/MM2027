@@ -50,6 +50,92 @@ const fechaCorta = (s) => parse(s).toLocaleDateString('es-CL', { day: '2-digit',
 const hora = (h) => (h ? h.slice(0, 5) : '');
 
 // ---------------------------------------------------------------------
+// Búsqueda por palabras clave (Contenidos Mario Meza y Contenidos Municipales)
+// ---------------------------------------------------------------------
+// Muchas publicaciones usan letras Unicode en negrita o cursiva (𝗺𝗮𝘀𝗰𝗼𝘁𝗮𝘀): aquí todo pasa a letra simple,
+// en minúscula y sin tildes. La ñ se conserva, para no confundir «año» con «ano».
+const letras = new Map();
+function letraSimple(c) {
+  let l = letras.get(c);
+  if (!l) {
+    const base = c.normalize('NFKD').replace(/(?!\u0303)\p{M}/gu, '');
+    l = { t: base.toLowerCase(), letra: /[\p{L}\p{N}\p{M}]/u.test(base), mayus: base !== base.toLowerCase() };
+    letras.set(c, l);
+  }
+  return l;
+}
+// { t: texto simple, pos: lugar de cada letra en el original, ini: 1 si ahí empieza una palabra }.
+// En #LinaresDeportes también empieza una palabra en la D.
+const simples = new Map();
+function simplificar(texto) {
+  let s = simples.get(texto);
+  if (s) return s;
+  let t = '';
+  const pos = [];
+  const ini = [];
+  let previa = { letra: false, mayus: false };
+  let i = 0;
+  for (const c of texto) {
+    const l = letraSimple(c);
+    for (let k = 0; k < l.t.length; k++) {
+      pos.push(i);
+      ini.push(k === 0 && l.letra && (!previa.letra || (l.mayus && !previa.mayus)) ? 1 : 0);
+    }
+    t += l.t;
+    if (l.t) previa = l;
+    i += c.length;
+  }
+  s = { t, pos: Uint32Array.from([...pos, texto.length]), ini: Uint8Array.from(ini) };
+  simples.set(texto, s);
+  return s;
+}
+// Lo escrito en el buscador: [[palabras que deben estar todas], [otra opción, separada por coma]].
+const palabrasDe = (q) => q.split(',')
+  .map((g) => simplificar(g).t.split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean)).filter((g) => g.length);
+// Lugar de una palabra desde "desde", o -1. Calza al inicio de una palabra: «deporte» encuentra «deportes», y «arte» no encuentra «martes».
+function lugarDe(s, palabra, desde = 0) {
+  let i = s.t.indexOf(palabra, desde);
+  while (i >= 0 && !s.ini[i]) i = s.t.indexOf(palabra, i + 1);
+  return i;
+}
+const menciona = (textos, grupos) => {
+  const ss = textos.filter(Boolean).map(simplificar);
+  return grupos.some((g) => g.every((p) => ss.some((s) => lugarDe(s, p) >= 0)));
+};
+// Tramos [inicio, fin] del texto original que calzan. Las palabras muy cortas («de», «la») no se marcan si hay otras.
+function tramos(texto, grupos) {
+  const s = simplificar(texto);
+  const res = [];
+  for (const g of grupos) {
+    const largas = g.filter((p) => p.length > 3);
+    for (const p of largas.length ? largas : g) {
+      for (let i = lugarDe(s, p); i >= 0; i = lugarDe(s, p, i + p.length)) res.push([s.pos[i], s.pos[i + p.length]]);
+    }
+  }
+  return res.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+}
+// HTML del texto con las palabras encontradas en <mark>. "desde": dónde empezar a mostrar.
+function marcar(texto, grupos = [], desde = 0) {
+  let html = '';
+  let i = desde;
+  for (const [a, b] of tramos(texto, grupos)) {
+    if (a < i) continue;
+    html += `${esc(texto.slice(i, a))}<mark>${esc(texto.slice(a, b))}</mark>`;
+    i = b;
+  }
+  return html + esc(texto.slice(i));
+}
+// Para las fichas: si la palabra está lejos del inicio, el texto parte un poco antes de ella.
+function fragmento(texto, grupos) {
+  const primero = tramos(texto, grupos)[0]?.[0] ?? 0;
+  if (primero < 60) return marcar(texto, grupos);
+  const desde = texto.slice(0, primero - 24).search(/\S+$/);
+  return `… ${marcar(texto, grupos, desde < 0 ? primero : desde)}`;
+}
+const BUSCA_MAX = 60; // fichas que se muestran de una vez en los resultados
+const BUSCA_AYUDA = 'Con varias palabras se buscan las publicaciones que las tengan todas. Sepáralas con comas para encontrar cualquiera de ellas';
+
+// ---------------------------------------------------------------------
 // Estado
 // ---------------------------------------------------------------------
 const app = $('#app');
@@ -65,7 +151,7 @@ const state = {
     actividad: { q: '', categoria: '', estado: '', periodo: 'semana', desde: '', hasta: '', vista: 'calendario', mes: null },
     contenido: { q: '', categoria: '', estado: '', canal: '', desde: '', hasta: '', vista: 'calendario', mes: null },
   },
-  muni: { ver: 'mes', mes: null, anio: null }, // Contenidos Municipales (ver FILTROS_MUNI)
+  muni: { ver: 'mes', mes: null, anio: null, q: '', todo: null }, // Contenidos Municipales (ver FILTROS_MUNI)
   inicioPeriodo: 'semana', // filtro de tiempo del Dashboard (ver PERIODOS_DASH)
   metricasPeriodo: 'semana', // filtro de tiempo de Métricas (ver PERIODOS_MET)
   efeMes: new Date().getMonth() + 1,
@@ -1067,12 +1153,13 @@ function enlaceRed(a, red) {
 // Casilla "Destacado" de un contenido. Si la base de datos aún no tiene la columna (undefined), no se muestra.
 const contCheck = (a) => (a.destacado === undefined ? '' : muniCheck(a));
 // Ficha pequeña de un contenido, igual a la de Contenidos Municipales: imagen, texto, enlaces y casilla.
-const contFicha = (a, conFecha = false) => `
+const contFicha = (a, conFecha = false, grupos = []) => `
   <article class="muni-item ${a.destacado ? 'destacado' : ''}" data-cont="${a.id}">
     <button type="button" class="muni-abrir" title="${esc(a.titulo)}">
       <span data-mini-cont="${a.id}">${muniImagen(a)}</span>
       ${conFecha ? `<span class="muni-fecha">${fechaCorta(a.fecha)}</span>` : ''}
-      <span class="muni-copy">${esc(a.titulo)}</span>
+      <span class="muni-copy">${marcar(a.titulo, grupos)}</span>
+      ${grupos.length && a.descripcion && !tramos(a.titulo, grupos).length && tramos(a.descripcion, grupos).length ? `<span class="muni-copy muni-frag">${fragmento(a.descripcion, grupos)}</span>` : ''}
     </button>
     <div class="muni-pie">${redesDe(a).map((r) => enlaceRed(a, r)).join('')}${a.estado === 'publicada' ? '' : `<span class="muni-estado">${a.hora ? `<time>${hora(a.hora)}</time>` : ''}${estadoTag(a)}</span>`}${contCheck(a)}</div>
   </article>`;
@@ -1336,6 +1423,7 @@ async function actualizarDia(seccion, dia) {
     r = { error: true, texto: `No se pudo actualizar. ${e.message} Presiona Actualizar para intentarlo de nuevo.` };
   }
   Object.assign(actualizacion, r, { activa: false });
+  state.muni.todo = null; // el buscador vuelve a leer las publicaciones
   const aqui = () => $('#act-resultado')?.dataset.seccion === seccion;
   const diaAbierto = () => aqui() && $('#act-dia')?.dataset.fecha === dia;
   const enVentana = diaAbierto();
@@ -1360,22 +1448,22 @@ async function actualizarDia(seccion, dia) {
 
 // Ventana de lectura con las actividades o los contenidos (tipo) de un día. "elegido": id del que se presionó.
 // "destacados": contenidos destacados de ese día, que en Actividades van bajo las actividades.
-function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
+function abrirDia(tipo, fecha, lista, elegido, drive, destacados = [], grupos = []) {
   const esCont = tipo === 'contenido';
   const puede = puedeEditarTipo(tipo);
   const ficha = (a) => {
     // "Sección: X" al inicio de la descripción (planilla 2026) se muestra como etiqueta.
     const [, seccion, texto] = (a.descripcion || '').trim().match(/^(?:Sección: ([^\r\n]*)\s*)?([\s\S]*)$/);
-    const largo = texto.length > 260 || texto.split('\n').length > 5;
+    const largo = !grupos.length && (texto.length > 260 || texto.split('\n').length > 5);
     return `
     <article class="dia-cont ${a.id === elegido ? 'elegido' : ''}" data-ficha="${a.id}">
       <div class="dia-cuerpo">
       <div class="dia-info">
       <div class="item-meta">${esCont ? redesDe(a).map(logoRed).join('') : `<span class="tag dest-tag" style="${muniColor(CONFIG.RED_ALCALDE)}">${esc(CONFIG.RED_ALCALDE.nombre)}</span>`}${a.hora ? `<time>${hora(a.hora)}</time>` : ''}
         ${a.categoria ? `<span class="tag">${esc(a.categoria)}</span>` : ''}${seccion && seccion !== a.categoria ? `<span class="tag">${esc(seccion)}</span>` : ''}${responsableDe(a) ? `<span class="tag">${esc(responsableDe(a))}</span>` : ''}${estadoTag(a)}</div>
-      <h4>${esc(a.titulo)}</h4>
+      <h4>${marcar(a.titulo, grupos)}</h4>
       ${!esCont && a.lugar ? `<p class="item-sub">${esc(a.lugar)}</p>` : ''}
-      ${texto ? `<p class="dia-texto ${largo ? 'corto' : ''}">${esc(texto)}</p>${largo ? '<button type="button" class="btn-link" data-texto aria-expanded="false">Ver texto completo</button>' : ''}` : ''}
+      ${texto ? `<p class="dia-texto ${largo ? 'corto' : ''}">${marcar(texto, grupos)}</p>${largo ? '<button type="button" class="btn-link" data-texto aria-expanded="false">Ver texto completo</button>' : ''}` : ''}
       </div>
       ${esCont ? `<div class="dia-mini" data-mini="${a.id}">${miniaturaHTML(a)}</div>` : ''}
       </div>
@@ -1389,14 +1477,14 @@ function abrirDia(tipo, fecha, lista, elegido, drive, destacados = []) {
   };
   const fer = feriadoDe(fecha);
   abrirModal({
-    titulo: fechaLarga(fecha),
+    titulo: `${fechaLarga(fecha)}${grupos.length ? ` de ${fecha.slice(0, 4)}` : ''}`, // los resultados son de varios años
     soloLectura: true,
     cuerpo: `
       ${fer ? `<div class="aviso-feriado"><span class="feriado-rect"></span><b>${esc(feriadoTitulo(fer))}</b></div>` : ''}
       ${lista.length ? lista.map(ficha).join('') : vacio(`Sin ${esCont ? 'contenidos' : 'actividades'} este día`)}
       ${destacados.length ? `<h3 class="dest-tit">Contenidos destacados</h3>${destacados.map((c) => destDia(c, elegido, puedeEditar())).join('')}` : ''}
-      ${puede ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
-      ${puede && esCont ? botonActVentana(fecha, 'Facebook e Instagram') : ''}`,
+      ${puede && !grupos.length ? `<button type="button" class="btn btn-bloque" data-nuevo-dia>+ Agregar ${tipo} en este día</button>` : ''}
+      ${puede && esCont && !grupos.length ? botonActVentana(fecha, 'Facebook e Instagram') : ''}`,
   });
   pintarActualizacion();
   const form = $('#modal-form');
@@ -1442,12 +1530,12 @@ const muniCheck = (c) => `<label class="muni-check"><input type="checkbox" data-
 const muniEnlace = (c, texto) => `<a href="${esc(c.enlace)}" target="_blank" rel="noopener" aria-label="Ver la publicación en Facebook">${logoRed('Facebook')} ${texto}</a>`;
 
 // Ficha pequeña de una publicación, para el calendario y para los destacados.
-const muniFicha = (c, todos, conFecha = false) => `
+const muniFicha = (c, todos, conFecha = false, grupos = []) => `
   <article class="muni-item ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniVars(todos, c)}>
     <button type="button" class="muni-abrir" data-ver-muni="${esc(c.id)}">
       <span class="muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</span>
       ${conFecha ? `<span class="muni-fecha">${fechaCorta(c.fecha)}</span>` : ''}
-      <span class="muni-copy">${esc(c.copy || 'Publicación sin texto')}</span>
+      <span class="muni-copy">${c.copy ? fragmento(c.copy, grupos) : 'Publicación sin texto'}</span>
     </button>
     <div class="muni-pie">${muniEnlace(c, 'Ver enlace')}${muniCheck(c)}</div>
   </article>`;
@@ -1500,18 +1588,18 @@ const destacarMuni = (caja, porId) => destacar(caja, porId.get(caja.dataset.dest
 const destacarContenido = (caja) => destacar(caja, state.cache.get(caja.dataset.destacar), (id, x) => state.db.destacarContenido(id, x));
 
 // Ventana con las publicaciones de un día: imagen, texto completo, enlace y casilla.
-// "actualizable": con el botón que trae lo publicado ese día.
-function abrirDiaMuni(unidad, fecha, lista, porId, elegido, actualizable) {
+// "actualizable": con el botón que trae lo publicado ese día. "grupos": palabras buscadas, para marcarlas.
+function abrirDiaMuni(unidad, fecha, lista, porId, elegido, actualizable, grupos = []) {
   const todos = unidad === CONFIG.MUNICIPALES_TODOS;
   abrirModal({
-    titulo: `${todos ? 'Todas las unidades' : unidad.nombre} · ${fechaLarga(fecha)}`,
+    titulo: `${todos ? 'Todas las unidades' : unidad.nombre} · ${fechaLarga(fecha)}${grupos.length ? ` de ${fecha.slice(0, 4)}` : ''}`,
     soloLectura: true,
     cuerpo: (lista.length ? lista.map((c) => `
       <article class="dia-cont muni-dia ${todos ? 'con-unidad' : ''} ${c.destacado ? 'destacado' : ''}" data-muni="${esc(c.id)}" ${muniVars(todos, c)}>
         <div class="dia-cuerpo">
           <div class="dia-info">
             <div class="item-meta">${c.hora ? `<time>${hora(c.hora)}</time>` : ''}</div>
-            <p class="dia-texto">${esc(c.copy || 'Publicación sin texto')}</p>
+            <p class="dia-texto">${marcar(c.copy || 'Publicación sin texto', grupos)}</p>
           </div>
           <div class="dia-mini muni-foto"><span data-mini-muni="${esc(c.id)}">${muniImagen(c)}</span>${muniDe(todos, c)}</div>
         </div>
@@ -1557,6 +1645,37 @@ async function completarMuni(unidad, mes, porId) {
   }
 }
 
+// Todas las publicaciones municipales, de la más reciente a la más antigua, para el buscador. Se releen cada 5 minutos.
+async function leerTodoMuni() {
+  const f = state.muni;
+  if (!f.todo || Date.now() - f.todo.leido > 300000) f.todo = { leido: Date.now(), lista: (await state.db.listarMunicipales({})).reverse() };
+  return f.todo.lista;
+}
+
+// Resultados del buscador. En «Todos» van agrupados por unidad; en una unidad, solo los suyos.
+function muniResultados(unidad, porUnidad, q, grupos, max) {
+  const todos = unidad === CONFIG.MUNICIPALES_TODOS;
+  const total = [...porUnidad.values()].reduce((n, l) => n + l.length, 0);
+  const que = `que ${total === 1 ? 'menciona' : 'mencionan'} «${esc(q.trim())}»`;
+  const grilla = (l) => `<div class="muni-grilla">${l.map((c) => muniFicha(c, false, true, grupos)).join('')}</div>`;
+  if (todos) {
+    const sin = CONFIG.MUNICIPALES.filter((u) => !porUnidad.get(u.id).length);
+    if (!total) return vacio(`Ninguna unidad tiene publicaciones que mencionen «${q.trim()}»`);
+    return `<p class="sub muni-total">${nPub(total)} ${que}</p>
+      ${CONFIG.MUNICIPALES.filter((u) => porUnidad.get(u.id).length).map((u) => {
+        const l = porUnidad.get(u.id);
+        return `<section class="muni-mes" style="${muniColor(u)}"><h2 class="busca-unidad"><span class="muni-color"></span>${esc(u.nombre)} <small>${nPub(l.length)}</small></h2>
+          ${grilla(l.slice(0, 8))}${l.length > 8 ? `<p class="busca-mas"><a href="#/municipales/${u.id}">Ver las ${nf(l.length)} de ${esc(u.nombre)}</a></p>` : ''}</section>`;
+      }).join('')}
+      ${sin.length ? `<p class="sub muni-mes">Sin resultados en ${sin.map((u) => esc(u.nombre)).join(', ')}</p>` : ''}`;
+  }
+  const l = porUnidad.get(unidad.id);
+  const enOtras = total > l.length ? `<a href="#/municipales/todos">Ver ${total === 1 ? 'la única' : `las ${nf(total)}`} de todas las unidades</a>` : '';
+  return `<p class="sub muni-total">${l.length ? `${nPub(l.length)} de ${esc(unidad.nombre)} que ${l.length === 1 ? 'menciona' : 'mencionan'} «${esc(q.trim())}»` : `${esc(unidad.nombre)} no tiene publicaciones que mencionen «${esc(q.trim())}»`}${enOtras ? `. ${enOtras}` : ''}</p>
+    ${l.length ? `<div class="muni-mes">${grilla(l.slice(0, max))}</div>` : ''}
+    ${l.length > max ? '<p class="busca-mas"><button type="button" class="btn btn-sec" data-busca-mas>Ver más resultados</button></p>' : ''}`;
+}
+
 async function vistaMunicipales(v, sub) {
   const pestanas = [CONFIG.MUNICIPALES_TODOS, ...CONFIG.MUNICIPALES];
   const unidad = pestanas.find((u) => u.id === sub) || CONFIG.MUNICIPALES[0];
@@ -1573,86 +1692,151 @@ async function vistaMunicipales(v, sub) {
   const anio = enMes ? mes.getFullYear() : f.anio;
   const finMes = iso(new Date(mes.getFullYear(), mes.getMonth() + 1, 0));
 
-  const [lista, fechas] = await Promise.all([
-    state.db.listarMunicipales({
-      unidad: deUnidad,
-      ...(enMes ? { desde: f.mes, hasta: finMes } : f.ver === 'anio' ? { desde: `${anio}-01-01`, hasta: `${anio}-12-31` } : { destacados: true }),
-    }),
-    // Solo para contar las publicaciones de cada mes del año.
-    enMes ? state.db.listarMunicipales({ unidad: deUnidad, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, soloFechas: true }) : [],
-  ]);
-  const porId = new Map(lista.map((c) => [c.id, c]));
-  const porDia = new Map();
-  for (const c of lista) porDia.set(c.fecha, [...(porDia.get(c.fecha) || []), c]);
   const activo = enMes ? (f.mes === mesDe(0) ? 'mes' : f.mes === mesDe(-1) ? 'mes_anterior' : '') : f.ver;
-  const nav = (ant, sig, titulo, extra = '') => `
-    <div class="cal-nav">
-      <button class="btn btn-sec" data-ir="${ant}" aria-label="Anterior" ${ant ? '' : 'disabled'}>‹</button>
-      <h2 aria-live="polite">${titulo}</h2>
-      <button class="btn btn-sec" data-ir="${sig}" aria-label="Siguiente" ${sig ? '' : 'disabled'}>›</button>${extra}
-    </div>`;
+  let porId = new Map();
+  let porDia = new Map();
+  let grupos = palabrasDe(f.q); // con palabras se muestran los resultados; sin ellas, el calendario
 
-  let cuerpo;
-  if (enMes) {
-    const porMes = Array(12).fill(0);
-    fechas.forEach((x) => { porMes[Number(x.fecha.slice(5, 7)) - 1] += 1; });
-    const mover = (n) => { const x = iso(new Date(mes.getFullYear(), mes.getMonth() + n, 1)); return x >= primero && x <= mesDe(0) ? x : ''; };
-    cuerpo = `
-      <div class="cont-cab">${nav(mover(-1), mover(1), nombreMes(mes))}
-        <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
-      <div class="cont-meses" role="group" aria-label="Meses de ${anio}">${MESES.map((m, i) => {
-        const x = iso(new Date(anio, i, 1));
-        return `<button class="cont-mes ${x === f.mes ? 'activo' : ''}" data-ir="${x}" aria-pressed="${x === f.mes}" aria-label="${cap(m)}: ${nPub(porMes[i])}" ${x > mesDe(0) ? 'disabled' : ''}><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`;
-      }).join('')}</div>
-      ${lista.length ? '' : `<p class="sub cont-sin">No hay publicaciones registradas en ${MESES[mes.getMonth()]}</p>`}
-      ${muniCalendario(porDia, mes, todos)}
-      ${navAbajo(mover(-1), mover(1), 'data-ir')}`;
-  } else if (f.ver === 'anio') {
-    const meses = MESES.map((_, i) => new Date(anio, i, 1)).filter((m) => lista.some((c) => c.fecha.startsWith(iso(m).slice(0, 7))));
-    cuerpo = `
-      <div class="cont-cab">${nav(anio > CONFIG.MUNICIPALES_DESDE ? anio - 1 : '', anio < h.getFullYear() ? anio + 1 : '', anio)}
-        <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
-      ${meses.map((m) => `<section class="muni-mes"><h2>${nombreMes(m)}</h2>${muniCalendario(porDia, m, todos)}</section>`).join('')
-        || vacio(`No hay publicaciones registradas en ${anio}`)}`;
-  } else {
-    // Lo más reciente primero, agrupado por mes.
-    const grupos = new Map();
-    for (const c of [...lista].reverse()) grupos.set(c.fecha.slice(0, 7), [...(grupos.get(c.fecha.slice(0, 7)) || []), c]);
-    cuerpo = `
-      <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
-      ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
-        <div class="muni-grilla">${del.map((c) => muniFicha(c, todos, true)).join('')}</div></section>`).join('')
-        || vacio('Aún no hay contenidos destacados. Marca la casilla «Destacado» de una publicación para verla aquí')}`;
-  }
+  // Lee las publicaciones del filtro elegido y devuelve su HTML.
+  const calendario = async () => {
+    const [lista, fechas] = await Promise.all([
+      state.db.listarMunicipales({
+        unidad: deUnidad,
+        ...(enMes ? { desde: f.mes, hasta: finMes } : f.ver === 'anio' ? { desde: `${anio}-01-01`, hasta: `${anio}-12-31` } : { destacados: true }),
+      }),
+      // Solo para contar las publicaciones de cada mes del año.
+      enMes ? state.db.listarMunicipales({ unidad: deUnidad, desde: `${anio}-01-01`, hasta: `${anio}-12-31`, soloFechas: true }) : [],
+    ]);
+    porId = new Map(lista.map((c) => [c.id, c]));
+    porDia = new Map();
+    for (const c of lista) porDia.set(c.fecha, [...(porDia.get(c.fecha) || []), c]);
+    const nav = (ant, sig, titulo, extra = '') => `
+      <div class="cal-nav">
+        <button class="btn btn-sec" data-ir="${ant}" aria-label="Anterior" ${ant ? '' : 'disabled'}>‹</button>
+        <h2 aria-live="polite">${titulo}</h2>
+        <button class="btn btn-sec" data-ir="${sig}" aria-label="Siguiente" ${sig ? '' : 'disabled'}>›</button>${extra}
+      </div>`;
+
+    let cuerpo;
+    if (enMes) {
+      const porMes = Array(12).fill(0);
+      fechas.forEach((x) => { porMes[Number(x.fecha.slice(5, 7)) - 1] += 1; });
+      const mover = (n) => { const x = iso(new Date(mes.getFullYear(), mes.getMonth() + n, 1)); return x >= primero && x <= mesDe(0) ? x : ''; };
+      cuerpo = `
+        <div class="cont-cab">${nav(mover(-1), mover(1), nombreMes(mes))}
+          <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
+        <div class="cont-meses" role="group" aria-label="Meses de ${anio}">${MESES.map((m, i) => {
+          const x = iso(new Date(anio, i, 1));
+          return `<button class="cont-mes ${x === f.mes ? 'activo' : ''}" data-ir="${x}" aria-pressed="${x === f.mes}" aria-label="${cap(m)}: ${nPub(porMes[i])}" ${x > mesDe(0) ? 'disabled' : ''}><span>${cap(m.slice(0, 3))}</span><small>${porMes[i]}</small></button>`;
+        }).join('')}</div>
+        ${lista.length ? '' : `<p class="sub cont-sin">No hay publicaciones registradas en ${MESES[mes.getMonth()]}</p>`}
+        ${muniCalendario(porDia, mes, todos)}
+        ${navAbajo(mover(-1), mover(1), 'data-ir')}`;
+    } else if (f.ver === 'anio') {
+      const meses = MESES.map((_, i) => new Date(anio, i, 1)).filter((m) => lista.some((c) => c.fecha.startsWith(iso(m).slice(0, 7))));
+      cuerpo = `
+        <div class="cont-cab">${nav(anio > CONFIG.MUNICIPALES_DESDE ? anio - 1 : '', anio < h.getFullYear() ? anio + 1 : '', anio)}
+          <p class="cont-resumen"><b>${nPub(lista.length)}</b></p></div>
+        ${meses.map((m) => `<section class="muni-mes"><h2>${nombreMes(m)}</h2>${muniCalendario(porDia, m, todos)}</section>`).join('')
+          || vacio(`No hay publicaciones registradas en ${anio}`)}`;
+    } else {
+      // Lo más reciente primero, agrupado por mes.
+      const grupos = new Map();
+      for (const c of [...lista].reverse()) grupos.set(c.fecha.slice(0, 7), [...(grupos.get(c.fecha.slice(0, 7)) || []), c]);
+      cuerpo = `
+        <p class="sub muni-total">${cuantos(lista.length, 'contenido destacado', 'contenidos destacados')}</p>
+        ${[...grupos].map(([m, del]) => `<section class="muni-mes"><h2>${nombreMes(parse(`${m}-01`))}</h2>
+          <div class="muni-grilla">${del.map((c) => muniFicha(c, todos, true)).join('')}</div></section>`).join('')
+          || vacio('Aún no hay contenidos destacados. Marca la casilla «Destacado» de una publicación para verla aquí')}`;
+    }
+    return cuerpo;
+  };
+  const inicial = grupos.length ? '' : await calendario();
 
   v.innerHTML = `
   <header class="vista-cab">
     <div><h1>Contenidos Municipales</h1><p class="sub">Publicaciones de Facebook de cada unidad municipal desde ${CONFIG.MUNICIPALES_DESDE}</p></div>
   </header>
+  <div class="buscador">
+    <input type="search" id="m-q" placeholder="Buscar palabras clave en las publicaciones de todas las unidades" aria-label="Buscar palabras clave" aria-describedby="m-ayuda" autocomplete="off" value="${esc(f.q)}">
+    <p class="sub" id="m-ayuda">${BUSCA_AYUDA}</p>
+  </div>
   <div class="tabs" role="navigation" aria-label="Unidad municipal">${pestanas.map((u) =>
-    `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}</a>`).join('')}</div>
+    `<a class="tab ${u.id === unidad.id ? 'activo' : ''}" style="${muniColor(u)}" href="#/municipales/${u.id}" ${u.id === unidad.id ? 'aria-current="page"' : ''}><span class="muni-color"></span>${esc(u.nombre)}<span class="tab-n" data-busca-n="${u.id}" hidden></span></a>`).join('')}</div>
   <div class="tabs" role="group" aria-label="Filtro">${Object.entries(FILTROS_MUNI).map(([k, t]) =>
     `<button class="tab ${activo === k ? 'activo' : ''}" data-filtro-muni="${k}" aria-pressed="${activo === k}">${t}</button>`).join('')}</div>
   <div class="act-resultado" id="act-resultado" data-seccion="${unidad.id}" role="status" hidden></div>
-  <div id="muni-res" style="${muniColor(unidad)}">${cuerpo}</div>`;
+  <div id="muni-res" style="${muniColor(unidad)}">${inicial}</div>`;
 
   pintarActualizacion();
-  if (enMes) completarMuni(unidad, f.mes.slice(0, 7), porId);
+  const res = $('#muni-res');
+  const completar = () => { if (enMes) completarMuni(unidad, f.mes.slice(0, 7), porId); };
+  if (!grupos.length) completar();
   // En «Todo el año» solo se buscan las imágenes del mes que se acaba de actualizar.
-  else if (f.ver === 'anio' && actualizacion.seccion === unidad.id && actualizacion.dia.startsWith(`${anio}-`)) completarMuni(unidad, actualizacion.dia.slice(0, 7), porId);
+  if (!grupos.length && f.ver === 'anio' && actualizacion.seccion === unidad.id && actualizacion.dia.startsWith(`${anio}-`)) completarMuni(unidad, actualizacion.dia.slice(0, 7), porId);
+
+  let turno = 0; // si se sigue escribiendo mientras se lee, solo vale la última búsqueda
+  let max = BUSCA_MAX;
+  const buscar = async () => {
+    const mio = ++turno;
+    const antes = grupos.length;
+    grupos = palabrasDe(f.q);
+    if (!grupos.length && !antes) return;
+    $$('[data-filtro-muni]', v).forEach((b) => {
+      const si = !grupos.length && b.dataset.filtroMuni === activo;
+      b.classList.toggle('activo', si);
+      b.setAttribute('aria-pressed', si);
+    });
+    if (!grupos.length) $$('[data-busca-n]', v).forEach((n) => { n.hidden = true; });
+    if (!antes || !grupos.length || !res.innerHTML) res.innerHTML = '<div class="cargando">Cargando…</div>';
+    try {
+      if (!grupos.length) {
+        const html = await calendario();
+        if (mio !== turno) return;
+        res.innerHTML = html;
+        completar();
+        return;
+      }
+      const lista = await leerTodoMuni();
+      if (mio !== turno || !res.isConnected) return;
+      const hallados = lista.filter((c) => menciona([c.copy], grupos));
+      porId = new Map(hallados.map((c) => [c.id, c]));
+      const porUnidad = new Map(CONFIG.MUNICIPALES.map((u) => [u.id, hallados.filter((c) => c.unidad === u.id)]));
+      $$('[data-busca-n]', v).forEach((n) => {
+        n.hidden = false;
+        n.textContent = nf(porUnidad.get(n.dataset.buscaN)?.length ?? hallados.length);
+      });
+      res.innerHTML = muniResultados(unidad, porUnidad, f.q, grupos, max);
+    } catch (e) {
+      if (mio === turno) res.innerHTML = `<div class="alerta error">No se pudo buscar. ${esc(e.message)}</div>`;
+    }
+  };
+  let espera;
+  $('#m-q').addEventListener('input', (e) => {
+    f.q = e.target.value;
+    max = BUSCA_MAX;
+    clearTimeout(espera);
+    espera = setTimeout(() => { if (res.isConnected) buscar(); }, 250);
+  });
+  if (grupos.length) buscar();
+
   mostrarDia = (fecha, id) => {
+    if (grupos.length) {
+      const c = porId.get(id);
+      return c && abrirDiaMuni(muniUnidad(c), fecha, [c], porId, id, false, grupos);
+    }
     const delDia = f.ver === 'destacados' ? [porId.get(id)] : porDia.get(fecha) || [];
     abrirDiaMuni(unidad, fecha, delDia, porId, id, puedeEditar() && f.ver !== 'destacados' && fecha <= iso(hoy()));
   };
   $$('[data-filtro-muni]', v).forEach((b) => b.addEventListener('click', () => {
     const k = b.dataset.filtroMuni;
+    f.q = '';
     f.ver = k === 'mes_anterior' ? 'mes' : k;
     if (k === 'mes') f.mes = mesDe(0);
     if (k === 'mes_anterior') f.mes = mesDe(-1);
     if (k === 'anio') f.anio = h.getFullYear();
     router();
   }));
-  const res = $('#muni-res');
   res.addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarMuni(e.target, porId); });
   res.addEventListener('click', (e) => {
     const ir = e.target.closest('[data-ir]')?.dataset.ir;
@@ -1660,6 +1844,7 @@ async function vistaMunicipales(v, sub) {
       if (enMes) f.mes = ir; else f.anio = Number(ir);
       return e.target.closest('[data-abajo]') ? router().then(alInicioMes) : router();
     }
+    if (e.target.closest('[data-busca-mas]')) { max += BUSCA_MAX; return buscar(); }
     const act = e.target.closest('[data-act-dia]');
     if (act) return actualizarDia(unidad.id, act.dataset.actDia);
     if (e.target.closest('a, label')) return;
@@ -1905,7 +2090,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   ${esCont || enCal ? '' : `<div class="tabs" role="group" aria-label="Período">${Object.entries(PERIODOS).map(([k, t]) =>
     `<button class="tab ${f.periodo === k ? 'activo' : ''}" data-periodo-act="${k}" aria-pressed="${f.periodo === k}">${t}</button>`).join('')}</div>`}
   <div class="filtros">
-    <input type="search" id="f-q" placeholder="Buscar título, ${esCont ? 'responsable' : 'lugar'} o descripción" aria-label="Buscar" value="${esc(f.q)}">
+    <input type="search" id="f-q" ${esCont ? 'placeholder="Buscar palabras clave en los contenidos" aria-label="Buscar palabras clave" aria-describedby="f-ayuda" autocomplete="off"' : 'placeholder="Buscar título, lugar o descripción" aria-label="Buscar"'} value="${esc(f.q)}">
     ${esCont ? `<select id="f-canal"><option value="">Todas las redes</option>${CONFIG.CANALES.map((c) => `<option ${c === f.canal ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     <select id="f-categoria"><option value="">Todas las categorías</option>${categorias.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <select id="f-estado"><option value="">Todos los estados</option>${opciones(estadosDe(tipo), f.estado)}</select>
@@ -1914,17 +2099,55 @@ async function vistaHistorico(v, tipo = 'actividad') {
       <label class="f-fecha">Desde <input type="date" id="f-desde" value="${f.desde}"></label>
       <label class="f-fecha">Hasta <input type="date" id="f-hasta" value="${hasta}"></label>
     </div>` : ''}
+    ${esCont ? `<p class="sub filtros-ayuda" id="f-ayuda">${BUSCA_AYUDA}</p>` : ''}
   </div>
   <div id="hist-res"></div>`;
 
-
-  const filtrar = () => {
+  // En Contenidos se busca por palabras clave (palabrasDe); en Actividades, el texto tal como se escribió.
+  const filtrar = (lista = todas) => {
     const q = f.q.trim().toLowerCase();
-    return todas.filter((a) =>
+    const grupos = esCont ? palabrasDe(f.q) : [];
+    return lista.filter((a) =>
       (!f.categoria || a.categoria === f.categoria) &&
       (!f.estado || a.estado === f.estado) &&
       (!esCont || !f.canal || redesDe(a).includes(f.canal)) &&
-      (!q || [a.titulo, a.lugar, a.descripcion, responsableDe(a)].some((x) => x && x.toLowerCase().includes(q))));
+      (esCont ? !grupos.length || menciona([a.titulo, a.descripcion, a.responsable], grupos)
+        : !q || [a.titulo, a.lugar, a.descripcion, responsableDe(a)].some((x) => x && x.toLowerCase().includes(q))));
+  };
+
+  // Con palabras clave, el calendario de Contenidos da paso a los resultados de todos los años.
+  const buscando = () => esCont && enCal && palabrasDe(f.q).length > 0;
+  let archivo = null; // contenidos de todos los años, del más reciente al más antiguo; se leen al empezar a buscar
+  let max = BUSCA_MAX;
+  const pintarBusqueda = async () => {
+    const cont = $('#hist-res');
+    if (!archivo) {
+      cont.innerHTML = '<div class="cargando">Cargando…</div>';
+      try {
+        archivo ||= state.db.listarActividades({ orden: 'desc' });
+        const leidos = await archivo;
+        if (!Array.isArray(archivo)) {
+          // Los del año en curso son los mismos objetos del calendario: así «Destacado» queda igual en ambos.
+          const propios = new Map(todas.map((a) => [a.id, a]));
+          archivo = leidos.filter((a) => a.tipo === tipo).map((a) => propios.get(a.id) || a);
+          cachear(archivo);
+        }
+      } catch (e) {
+        archivo = null;
+        if (cont.isConnected && buscando()) cont.innerHTML = `<div class="alerta error">No se pudo buscar. ${esc(e.message)}</div>`;
+        return;
+      }
+      if (cont.isConnected) pintar();
+      return;
+    }
+    if (!Array.isArray(archivo)) return; // aún se están leyendo: al terminar se dibuja lo último que se escribió
+    const grupos = palabrasDe(f.q);
+    const hallados = filtrar(archivo);
+    cont.innerHTML = hallados.length ? `
+      <p class="sub muni-total">${nf(hallados.length)} ${hallados.length === 1 ? 'contenido' : 'contenidos'} que ${hallados.length === 1 ? 'menciona' : 'mencionan'} «${esc(f.q.trim())}»</p>
+      <div class="muni-mes"><div class="muni-grilla">${hallados.slice(0, max).map((a) => contFicha(a, true, grupos)).join('')}</div></div>
+      ${hallados.length > max ? '<p class="busca-mas"><button type="button" class="btn btn-sec" data-busca-mas>Ver más resultados</button></p>' : ''}`
+      : vacio(`No hay contenidos que mencionen «${f.q.trim()}»${f.canal || f.categoria || f.estado ? ' con esos filtros' : ''}`);
   };
 
   // La búsqueda también revisa los destacados. Categoría y estado son de las actividades: al usarlos, los destacados se ocultan.
@@ -1952,6 +2175,10 @@ async function vistaHistorico(v, tipo = 'actividad') {
        <td>${esc(a.lugar || '')}</td><td>${esc(responsableDe(a))}</td>${estadoTd(a)}`;
 
   const pintar = () => {
+    if (esCont && enCal) {
+      $$('[data-vista-mes="calendario"]', v).forEach((b) => { b.classList.toggle('activo', !buscando()); b.setAttribute('aria-pressed', !buscando()); });
+      if (buscando()) return void pintarBusqueda();
+    }
     const res = filtrar();
     if (enCal) {
       $('#hist-res').innerHTML = calendarioMes(res, parse(f.mes), tipo, filtrarDest());
@@ -1980,6 +2207,7 @@ async function vistaHistorico(v, tipo = 'actividad') {
   const enlazar = (id, campo, recargar = false) => {
     $(id)?.addEventListener(recargar ? 'change' : 'input', (e) => {
       f[campo] = e.target.value;
+      max = BUSCA_MAX;
       recargar ? router() : pintar();
     });
   };
@@ -1989,10 +2217,15 @@ async function vistaHistorico(v, tipo = 'actividad') {
   enlazar('#f-estado', 'estado');
   enlazar('#f-desde', 'desde', true);
   enlazar('#f-hasta', 'hasta', true);
-  $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => { f.vista = b.dataset.vistaMes; router(); }));
-  mostrarDia = enCal || enDest ? (dia, elegido) => abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive, filtrarDest().filter((c) => c.fecha === dia)) : null;
+  $$('[data-vista-mes]', v).forEach((b) => b.addEventListener('click', () => {
+    f.vista = b.dataset.vistaMes;
+    if (esCont && f.vista === 'calendario') f.q = ''; // con palabras escritas se verían los resultados y no el calendario
+    router();
+  }));
+  mostrarDia = enCal || enDest ? (dia, elegido) => buscando() && elegido ? abrirDia(tipo, dia, [state.cache.get(elegido)], elegido, drive, [], palabrasDe(f.q)) : abrirDia(tipo, dia, filtrar().filter((a) => a.fecha === dia), elegido, drive, filtrarDest().filter((c) => c.fecha === dia)) : null;
   $('#hist-res').addEventListener('change', (e) => { if (e.target.dataset.destacar) destacarContenido(e.target); });
   if (enCal || enDest) $('#hist-res').addEventListener('click', (e) => {
+    if (e.target.closest('[data-busca-mas]')) { max += BUSCA_MAX; return pintar(); }
     const ir = e.target.closest('[data-ir-mes]');
     if (ir) {
       const abajo = 'abajo' in ir.dataset;
@@ -2024,8 +2257,8 @@ async function vistaHistorico(v, tipo = 'actividad') {
       if (c === 'estado' && !esCont) return estadosDe(tipo)[a.estado];
       return a[c];
     };
-    descargarCSV(`${esCont ? 'contenidos' : 'actividades'}_${enCal ? f.mes.slice(0, 7) : iso(hoy())}`, cols,
-      filtrar().filter((a) => !enCal || a.fecha.startsWith(f.mes.slice(0, 7))).map((a) => cols.map((c) => valor(a, c))));
+    descargarCSV(`${esCont ? 'contenidos' : 'actividades'}_${buscando() ? 'busqueda' : enCal ? f.mes.slice(0, 7) : iso(hoy())}`, cols,
+      filtrar(buscando() && Array.isArray(archivo) ? archivo : todas).filter((a) => !enCal || buscando() || a.fecha.startsWith(f.mes.slice(0, 7))).map((a) => cols.map((c) => valor(a, c))));
   };
 }
 

@@ -700,3 +700,14 @@ a.tab.activo .muni-color { display: none; }
   .gantt-fila .gantt-nom { flex-wrap: wrap; gap: 4px 8px; }
   .gantt-fila .gantt-tit { order: 1; flex: 1 0 100%; }
 }
+
+/* ---------- Buscador de palabras clave ---------- */
+.buscador { margin-bottom: 16px; }
+.buscador input { min-height: 40px; font-size: 14px; }
+.buscador .sub, .filtros-ayuda { font-size: 13px; }
+.filtros-ayuda { flex-basis: 100%; margin: 0; }
+.tab-n { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .8; }
+.busca-unidad { display: flex; align-items: center; gap: 8px; }
+.busca-mas { margin: 12px 0 0; font-size: 14px; }
+.muni-frag { color: var(--texto-2); }
+mark { padding: 0 1px; border-radius: 4px; background: #ffe58a; color: inherit; }
